@@ -246,7 +246,7 @@ namespace TypeDitor.Models
                 Encoding.UTF8.GetBytes(Path.GetFullPath(projectFilePath))));
             return Path.Combine(
                 Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "Typedeaf", "TypeO", "Autosaves", key);
+                "TypeO", "Autosaves", key);
         }
 
         private static bool PathsEqual(string left, string right)

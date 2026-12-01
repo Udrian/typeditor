@@ -46,6 +46,11 @@ result. Neither project requires a reference to the other.
 
 Build the standalone editor solution with `dotnet build TypeDitor.slnx`.
 
+## Autosave
+
+Autosaves and save activity are stored under the local application data
+`TypeO\Autosaves` and `TypeO\SaveState` folders.
+
 ## Panels
 
 Use a panel's Auto Hide control to move it to an edge tab. Click the tab to
