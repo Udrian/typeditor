@@ -54,6 +54,9 @@ namespace TypeDitor.ViewModel.Dialogs.Tools
             public string DisplayVersion { get { return IsLocal ? $"local: {LocalPath}" : InstalledVersion; } }
             public string DisplayName { get { return !string.IsNullOrEmpty(Author) ? $"{Author}@{Name}" : Name; } }
             public bool IsTransitive { get { return !IsDirect && !IsLocal && !string.IsNullOrEmpty(InstalledVersion); } }
+            public string LatestVersion { get; set; }
+            public bool HasUpdate { get { return !IsLocal && !string.IsNullOrEmpty(InstalledVersion) && LatestVersion != null && ModuleSelection.CompareVersions(LatestVersion, InstalledVersion) > 0; } }
+            public string UpdateDescription { get { return $"Update available: {LatestVersion}"; } }
 
             internal void SetVersionSilently(string value)
             {
@@ -145,9 +148,10 @@ namespace TypeDitor.ViewModel.Dialogs.Tools
                         IsLocal = dependency?.IsLocal ?? used?.IsLocal ?? false,
                         LocalPath = dependency?.LocalPath,
                         InstalledVersion = dependency?.Version ?? used?.Version ?? "",
-                        Versions = new ObservableCollection<string>(versions)
+                        Versions = new ObservableCollection<string>(versions),
+                        LatestVersion = ModuleSelection.LatestVersion(versions)
                     };
-                    module.SetVersionSilently(dependency?.Version ?? ModuleSelection.LatestVersion(versions) ?? versions.FirstOrDefault() ?? "");
+                    module.SetVersionSilently(dependency?.Version ?? module.LatestVersion ?? versions.FirstOrDefault() ?? "");
                     module.Owner = this;
                     Modules.Add(module);
                 }
