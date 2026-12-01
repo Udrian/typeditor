@@ -385,7 +385,7 @@ namespace TypeDitor.ViewModel
                 "Run project",
                 "Run the most recently built project.",
                 "global",
-                string.Empty,
+                "F5",
                 _ => RunProjectCommand.Execute(LoadedProject)));
             CommandRegistrations.Add(EditorCommandRegistry.Register(
                 "project.new",
