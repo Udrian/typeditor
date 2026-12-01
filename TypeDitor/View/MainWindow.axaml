@@ -149,6 +149,7 @@
                 </Border>
             </primitives:Popup>
         </Grid>
-        <DockControl x:Name="DockControl" Factory="{Binding DockFactory}" Layout="{Binding Layout}" Margin="5"/>
+        <DockControl x:Name="DockControl" InitializeFactory="True" InitializeLayout="True"
+                     Factory="{Binding DockFactory}" Layout="{Binding Layout}" Margin="5"/>
     </DockPanel>
 </Window>

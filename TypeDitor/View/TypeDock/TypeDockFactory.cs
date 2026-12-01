@@ -4,6 +4,7 @@ using Dock.Model.Controls;
 using Dock.Model.Core;
 using System;
 using System.Collections.Generic;
+using System.Collections.Specialized;
 using System.Linq;
 using TypeD.Models.Data.Hooks;
 using TypeD.Models.Interfaces;
@@ -27,6 +28,30 @@ namespace TypeDitor.View.TypeDock
             HookModel = ResourceModel.Get<IHookModel>();
 
             HookModel.AddHook<PanelStatusChangedHook>(OnPanelStatusChanged);
+            HookModel.AddHook<PanelRevealRequestedHook>(OnPanelRevealRequested);
+            DockableClosed += OnDockableClosed;
+        }
+
+        private void OnPanelRevealRequested(PanelRevealRequestedHook hook)
+        {
+            var tool = hook.Panel == null ? null : FindTool(hook.Panel.ID);
+            if (tool != null && IsDockablePinned(tool))
+                PreviewPinnedDockable(tool);
+            else if (tool != null && FindRoot(tool)?.Window != null)
+            {
+                SetActiveDockable(tool);
+                ActivateWindow(tool);
+            }
+        }
+
+        private void OnDockableClosed(object sender, Dock.Model.Core.Events.DockableClosedEventArgs args)
+        {
+            var panel = PanelModel.GetPanels().FirstOrDefault(p => p.ID == args.Dockable?.Id);
+            if (panel?.Open != true)
+                return;
+
+            PanelModel.SetPanelStatusWithoutNotify(panel.ID, false);
+            HookModel.Shoot(new PanelStatusChangedHook() { Panel = panel, Status = PanelStatusChangedHook.PanelStatus.ClosedByUser });
         }
 
         private void OnPanelStatusChanged(PanelStatusChangedHook hook)
@@ -57,6 +82,7 @@ namespace TypeDitor.View.TypeDock
 
             var targetDock = FindToolDock(panel.DefaultDockPosition) ?? CreateToolDockAtDefaultPosition(panel.DefaultDockPosition);
             AddDockable(targetDock, tool);
+            PanelModel.SetPanelStatusWithoutNotify(panel.ID, true);
         }
 
         public void RemovePanel(string panelId)
@@ -82,6 +108,20 @@ namespace TypeDitor.View.TypeDock
                 _layout = layout;
             }
             
+            // The serializer restores plain lists; Dock's controls need collection notifications.
+            foreach (var dockable in EnumerateDockables(layout).ToList())
+            {
+                if (dockable is IDock dock)
+                    dock.VisibleDockables = ObservableDockables(dock.VisibleDockables);
+                if (dockable is IRootDock root)
+                {
+                    root.LeftPinnedDockables = ObservableDockables(root.LeftPinnedDockables);
+                    root.RightPinnedDockables = ObservableDockables(root.RightPinnedDockables);
+                    root.TopPinnedDockables = ObservableDockables(root.TopPinnedDockables);
+                    root.BottomPinnedDockables = ObservableDockables(root.BottomPinnedDockables);
+                }
+            }
+
             InitLayout(layout);
 
             foreach (var staleTool in EnumerateDockables(layout)
@@ -97,7 +137,7 @@ namespace TypeDitor.View.TypeDock
                 var existing = FindTool(panel.ID);
                 if (existing != null)
                 {
-                    PanelModel.SetPanelStatusWithoutNotify(panel.ID, existing.IsOpen);
+                    PanelModel.SetPanelStatusWithoutNotify(panel.ID, existing.IsOpen || IsDockablePinned(existing));
                     existing.Content = panel.PanelView;
                     _tools[panel.ID] = existing;
                 }
@@ -106,6 +146,13 @@ namespace TypeDitor.View.TypeDock
                     AddPanel(panel);
                 }
             }
+        }
+
+        private IList<IDockable> ObservableDockables(IList<IDockable> dockables)
+        {
+            return dockables == null || dockables is INotifyCollectionChanged
+                ? dockables
+                : CreateList(dockables.ToArray());
         }
 
         private bool IsLayoutValid(IRootDock layout)
@@ -229,20 +276,6 @@ namespace TypeDitor.View.TypeDock
                 Id = panel.ID,
                 Title = panel.Title,
                 Content = panel.PanelView,
-            };
-            tool.PropertyChanged += (sender, e) =>
-            {
-                if (e.Property.Name == nameof(Tool.IsOpen))
-                {
-                    var panels = PanelModel.GetPanels();
-                    var current = panels.FirstOrDefault(p => p.ID == panel.ID);
-                    if (current?.Open != (bool)e.NewValue)
-                    {
-                        PanelModel.SetPanelStatusWithoutNotify(panel.ID, (bool)e.NewValue);
-                        if (current != null && !(bool)e.NewValue)
-                            HookModel.Shoot(new PanelStatusChangedHook() { Panel = current, Status = PanelStatusChangedHook.PanelStatus.ClosedByUser });
-                    }
-                }
             };
             _tools[panel.ID] = tool;
             return tool;

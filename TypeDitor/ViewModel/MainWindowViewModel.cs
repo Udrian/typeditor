@@ -104,6 +104,7 @@ namespace TypeDitor.ViewModel
         }
         public TypeDockFactory DockFactory { get; }
         private IRootDock _layout;
+        private bool _dockLayoutSavedOnClose;
         public IRootDock Layout
         {
             get => _layout;
@@ -336,13 +337,7 @@ namespace TypeDitor.ViewModel
             // Crashes of the loaded game or module assemblies are reported against the open project
             CrashModel.CurrentProject = loadedProject;
             DockFactory = new TypeDockFactory(ResourceModel);
-            DockFactory.DockableClosed += (_, args) =>
-            {
-                var panel = PanelModel.GetPanels().Find(p => p.ID == args.Dockable?.Id);
-                if (panel?.Open == true)
-                    PanelModel.ClosePanel(panel.ID);
-                SaveDockLayout();
-            };
+            DockFactory.DockableClosed += (_, _) => SaveDockLayout();
             
             BuildProjectCommand = new BuildProjectCommand();
             ExitProjectCommand = new ExitProjectCommand();
@@ -490,6 +485,9 @@ namespace TypeDitor.ViewModel
             DockFactory.DockableSwapped += (_, _) => SaveDockLayout();
             DockFactory.DockablePinned += (_, _) => SaveDockLayout();
             DockFactory.DockableUnpinned += (_, _) => SaveDockLayout();
+            DockFactory.WindowOpened += (_, _) => SaveDockLayout();
+            DockFactory.WindowRemoved += (_, _) => SaveDockLayout();
+            DockFactory.WindowMoveDragEnd += (_, _) => SaveDockLayout();
 
             var initUIHook = HookModel.Shoot(new InitUIHook(LoadedProject));
 
@@ -668,6 +666,7 @@ namespace TypeDitor.ViewModel
             }
 
             SaveDockLayout();
+            _dockLayoutSavedOnClose = true;
             SaveStatusTimer.Stop();
             AutosaveManager.Dispose();
             SaveModel.SaveStateChanged -= OnSaveStateChanged;
@@ -685,7 +684,7 @@ namespace TypeDitor.ViewModel
 
         private void SaveDockLayout()
         {
-            if (Layout == null)
+            if (Layout == null || _dockLayoutSavedOnClose)
                 return;
 
             var setting = SettingModel.GetContext<MainWindowSettingContext>(SettingLevel.User);

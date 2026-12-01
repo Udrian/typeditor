@@ -1,9 +1,9 @@
 {
   "name": "TypeDitor",
-  "version": "1.10.0",
+  "version": "1.11.0",
   "externals": [],
   "dependencies": [
-    "Udrian@TypeD-2.7.0",
+    "Udrian@TypeD-3.0.0",
     "Avalonia-12.1.4;nuget",
     "Avalonia.Controls.ColorPicker-12.1.4;nuget",
     "Avalonia.Desktop-12.1.4;nuget",
@@ -16,7 +16,11 @@
     "Avalonia.Diagnostics-11.3.22;nuget",
     "CommunityToolkit.Mvvm-8.4.2;nuget",
     "MessageBox.Avalonia-12.1.0;nuget",
-    "Microsoft.CodeAnalysis.CSharp-5.0.0;nuget"
+    "Microsoft.CodeAnalysis.CSharp-5.0.0;nuget",
+    "Avalonia.Headless-12.1.4;nuget;test",
+    "Microsoft.NET.Test.Sdk-18.11.0;nuget;test",
+    "xunit-2.9.3;nuget;test",
+    "xunit.runner.visualstudio-4.0.1;nuget;test"
   ],
   "type": "exe",
   "project": [
@@ -54,6 +58,25 @@
             }
           ]
         }
+      ]
+    },
+    {
+      "Name": "TypeDitorTest",
+      "type": "test",
+      "depends_on": [
+        "TypeDitor"
+      ],
+      "propertyGroup": {
+        "IsPackable": "false"
+      },
+      "packageReferences": {
+        "xunit.runner.visualstudio": {
+          "PrivateAssets": "all",
+          "IncludeAssets": "runtime; build; native; contentfiles; analyzers; buildtransitive"
+        }
+      },
+      "usingStatements": [
+        "Xunit"
       ]
     }
   ]

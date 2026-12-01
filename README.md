@@ -46,6 +46,17 @@ result. Neither project requires a reference to the other.
 
 Build the standalone editor solution with `dotnet build TypeDitor.slnx`.
 
+## Panels
+
+Use a panel's Auto Hide control to move it to an edge tab. Click the tab to
+show the panel temporarily, or pin it again to keep it visible. Auto-hidden
+panels remain checked in **View > Panels**; uncheck one to close it.
+Panels can also be floated in separate windows and are restored with the dock
+layout.
+
+Run the auto-hide regression tests with
+`dotnet test TypeDitorTest\TypeDitorTest.csproj --filter FullyQualifiedName~DockAutoHideTests`.
+
 ## Toolbar layout
 
 Drag a toolbar group's grip to reorder it or move it to another row. Drop above
