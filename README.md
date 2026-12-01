@@ -27,6 +27,12 @@ the generated update and draw methods and are enabled by default; inherited
 capabilities cannot be disabled.
 Right-click a component in the browser and choose **Create Derived Component**
 to use it as the new component's base type.
+Choose **Edit Component** (or press F2 in the component browser) to edit the
+same fields on an existing component. Save the project first. The edit changes
+only that component's definition; it does not change user C#, dependent
+components, or generated code. Fix affected references and remove any obsolete
+generated files manually, then reopen the project to regenerate code.
+Component edits support undo and redo when the project has no pending saves.
 Hover a component in the browser to see its base and root types and its custom
 properties, including inherited public and protected properties.
 Both **Create Component** and **Add Property** have **Remember fields** enabled
