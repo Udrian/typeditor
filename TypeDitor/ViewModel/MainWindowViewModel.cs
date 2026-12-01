@@ -78,6 +78,7 @@ namespace TypeDitor.ViewModel
         IEditorCommandRegistry EditorCommandRegistry { get; set; }
         ICommandHistoryModel CommandHistoryModel { get; set; }
         ICrashModel CrashModel { get; set; }
+        private HashSet<string> HiddenToolbarGroups { get; set; } = new(StringComparer.Ordinal);
 
         // Commands
         public BuildProjectCommand BuildProjectCommand { get; set; }
@@ -504,15 +505,9 @@ namespace TypeDitor.ViewModel
                 CreateControl = () => new SimulationToolbar(ResourceModel)
             });
 
-            var menu = initUIHook.Menu;
-            var viewMenuItem = new TypeD.View.MenuItem()
-            {
-                Name = "_View",
-                Items = new List<TypeD.View.MenuItem>(RebuildMainMenuViewItems())
-            };
-            menu.Items.Add(viewMenuItem);
+            RegisterPanelCommands();
             
-            foreach (var menuItem in menu.Items)
+            foreach (var menuItem in initUIHook.Menu.Items)
             {
                 ViewHelper.InitMenu(mainWindow.TopMenu, menuItem, this);
             }
@@ -529,19 +524,33 @@ namespace TypeDitor.ViewModel
 
             var toolbarSetting = SettingModel.GetContext<MainWindowSettingContext>(SettingLevel.User);
             var groupOrder = toolbarSetting.ToolbarGroupOrder.Value?.Split(';', StringSplitOptions.RemoveEmptyEntries);
-            ViewHelper.InitToolbar(mainWindow.ToolbarPanel, toolbar, this, groupOrder, SaveToolbarGroupOrder);
+            ViewHelper.InitToolbar(mainWindow.ToolbarPanel, toolbar, this, groupOrder);
+            var rows = System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, int>>(toolbarSetting.ToolbarGroupRows.Value)
+                ?? throw new System.Text.Json.JsonException("The toolbar group rows setting must be an object.");
+            mainWindow.ToolbarPanel.SetRows(rows);
+            mainWindow.ToolbarPanel.LayoutChanged = SaveToolbarLayout;
+            RestoreToolbarVisibility(mainWindow.ToolbarPanel, toolbarSetting.HiddenToolbarGroups.Value);
         }
 
-        private void SaveToolbarGroupOrder(IReadOnlyList<string> groupOrder)
+        private void RestoreToolbarVisibility(Panel toolbar, string savedHiddenGroups)
+        {
+            var hiddenGroups = System.Text.Json.JsonSerializer.Deserialize<string[]>(savedHiddenGroups)
+                ?? throw new System.Text.Json.JsonException("The hidden toolbar groups setting must be an array.");
+            HiddenToolbarGroups = new HashSet<string>(hiddenGroups, StringComparer.Ordinal);
+            foreach (var group in toolbar.Children)
+                group.IsVisible = !HiddenToolbarGroups.Contains((string)group.Tag);
+        }
+
+        private void SaveToolbarLayout(IReadOnlyList<string> groupOrder, IReadOnlyDictionary<string, int> rows)
         {
             var setting = SettingModel.GetContext<MainWindowSettingContext>(SettingLevel.User);
             setting.ToolbarGroupOrder.Value = string.Join(';', groupOrder);
+            setting.ToolbarGroupRows.Value = System.Text.Json.JsonSerializer.Serialize(rows);
             SettingModel.SetContext(setting);
         }
 
-        private List<TypeD.View.MenuItem> RebuildMainMenuViewItems()
+        private void RegisterPanelCommands()
         {
-            var items = new List<TypeD.View.MenuItem>();
             foreach (var panel in PanelModel.GetPanels())
             {
                 CommandRegistrations.Add(EditorCommandRegistry.Register(
@@ -550,27 +559,64 @@ namespace TypeDitor.ViewModel
                     $"Open or close the {panel.Title} panel.",
                     "global",
                     string.Empty,
-                    _ =>
-                    {
-                        if (!panel.Open)
-                            OpenPanelCommand.Execute(panel.ID);
-                        else
-                            ClosePanelCommand.Execute(panel.ID);
-                    }));
-
-                items.Add(new TypeD.View.MenuItem()
-                {
-                    Name = panel.Title,
-                    Click = (param) =>
-                    {
-                        if (!panel.Open)
-                            OpenPanelCommand.Execute(panel.ID);
-                        else
-                            ClosePanelCommand.Execute(panel.ID);
-                    }
-                });
+                    _ => TogglePanel(panel.ID)));
             }
-            return items;
+        }
+
+        public void RefreshPanelMenu(MenuItem menu)
+        {
+            menu.Items.Clear();
+            foreach (var panel in PanelModel.GetPanels())
+            {
+                var item = new MenuItem
+                {
+                    Header = panel.Title,
+                    ToggleType = MenuItemToggleType.CheckBox,
+                    IsChecked = panel.Open
+                };
+                item.Click += (_, _) => TogglePanel(panel.ID);
+                menu.Items.Add(item);
+            }
+        }
+
+        public void RefreshToolbarMenu(MenuItem menu, Panel toolbar)
+        {
+            menu.Items.Clear();
+            foreach (var group in toolbar.Children)
+            {
+                var name = (string)group.Tag;
+                var item = new MenuItem
+                {
+                    Header = name,
+                    ToggleType = MenuItemToggleType.CheckBox,
+                    IsChecked = group.IsVisible
+                };
+                item.Click += (_, _) =>
+                {
+                    group.IsVisible = !group.IsVisible;
+                    if (group.IsVisible)
+                        HiddenToolbarGroups.Remove(name);
+                    else
+                        HiddenToolbarGroups.Add(name);
+
+                    var setting = SettingModel.GetContext<MainWindowSettingContext>(SettingLevel.User);
+                    setting.HiddenToolbarGroups.Value = System.Text.Json.JsonSerializer.Serialize(HiddenToolbarGroups);
+                    SettingModel.SetContext(setting);
+                };
+                menu.Items.Add(item);
+            }
+        }
+
+        private void TogglePanel(string id)
+        {
+            var panel = PanelModel.GetPanels().Find(p => p.ID == id);
+            if (panel == null)
+                return;
+
+            if (panel.Open)
+                ClosePanelCommand.Execute(id);
+            else
+                OpenPanelCommand.Execute(id);
         }
 
         public void OpenModulesWindow()

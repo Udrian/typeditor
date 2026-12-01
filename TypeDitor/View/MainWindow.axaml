@@ -5,6 +5,7 @@
         xmlns:primitives="using:Avalonia.Controls.Primitives"
         mc:Ignorable="d" d:DesignWidth="800" d:DesignHeight="450"
         xmlns:local="clr-namespace:TypeDitor.View" 
+        xmlns:typedview="using:TypeD.View"
         x:Class="TypeDitor.View.MainWindow"
         Title="{Binding LoadedProject.ProjectName}"
         Width="{Binding Path=SizeX, Mode=TwoWay}" Height="{Binding Path=SizeY, Mode=TwoWay}"
@@ -63,7 +64,9 @@
                 <Separator/>
                 <MenuItem Header="_Exit" Command="{Binding ExitProjectCommand}"/>
             </MenuItem>
-            <MenuItem Header="_View">
+            <MenuItem Header="_View" SubmenuOpened="ViewMenu_SubmenuOpened">
+                <MenuItem Header="_Panels" Name="PanelsMenu"/>
+                <MenuItem Header="_Toolbar" Name="ToolbarMenu"/>
             </MenuItem>
             <MenuItem Header="_Build">
                 <MenuItem Header="B_uild Project" Command="{Binding BuildProjectCommand}" CommandParameter="{Binding LoadedProject}"/>
@@ -85,7 +88,7 @@
                 <MenuItem Header="_About" Click="AboutMenuItem_Click"/>
             </MenuItem>
         </Menu>
-        <StackPanel Orientation="Horizontal" VerticalAlignment="Top" DockPanel.Dock="Top" Name="Toolbar"/>
+        <typedview:ToolbarPanel VerticalAlignment="Top" DockPanel.Dock="Top" Name="Toolbar"/>
         <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto" VerticalAlignment="Bottom" DockPanel.Dock="Bottom">
             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10" VerticalAlignment="Center" Margin="5,2">
                 <TextBlock Text="{Binding LoadedProject.Location}" TextTrimming="CharacterEllipsis"

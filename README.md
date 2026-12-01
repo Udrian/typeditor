@@ -46,6 +46,12 @@ result. Neither project requires a reference to the other.
 
 Build the standalone editor solution with `dotnet build TypeDitor.slnx`.
 
+## Toolbar layout
+
+Drag a toolbar group's grip to reorder it or move it to another row. Drop above
+or below the toolbar to create a row. Groups also wrap when the window is too
+narrow. Row positions and group visibility are saved per project and user.
+
 ## Custom properties
 
 Right-click a custom property on its declaring component in the Properties

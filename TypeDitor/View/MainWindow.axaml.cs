@@ -36,7 +36,16 @@ namespace TypeDitor.View
         }
 
         public Menu TopMenu { get { return _TopMenu; } }
-        public StackPanel ToolbarPanel { get { return Toolbar; } }
+        public TypeD.View.ToolbarPanel ToolbarPanel { get { return Toolbar; } }
+
+        private void ViewMenu_SubmenuOpened(object sender, RoutedEventArgs e)
+        {
+            if (ReferenceEquals(sender, e.Source))
+            {
+                ViewModel.RefreshPanelMenu(PanelsMenu);
+                ViewModel.RefreshToolbarMenu(ToolbarMenu, Toolbar);
+            }
+        }
 
         private void MainWindow_KeyDown(object sender, KeyEventArgs e)
         {
