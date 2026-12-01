@@ -16,8 +16,7 @@
     "Avalonia.Diagnostics-11.3.22;nuget",
     "CommunityToolkit.Mvvm-8.4.2;nuget",
     "MessageBox.Avalonia-12.1.0;nuget",
-    "Microsoft.CodeAnalysis.CSharp.Workspaces-5.0.0;nuget",
-    "Microsoft.CodeAnalysis.Workspaces.MSBuild-5.0.0;nuget"
+    "Microsoft.CodeAnalysis.CSharp-5.0.0;nuget"
   ],
   "type": "exe",
   "project": [
