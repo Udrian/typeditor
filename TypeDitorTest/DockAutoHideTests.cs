@@ -21,6 +21,48 @@ namespace TypeDitorTest;
 public class DockAutoHideTests
 {
     [Fact]
+    public async Task DefaultLayoutMatchesTheStandardPanelArrangement()
+    {
+        using var session = HeadlessUnitTestSession.StartNew(typeof(TestAppBuilder));
+        await session.Dispatch(() =>
+        {
+            var typed = typeof(TypeDInit).Assembly;
+            var hooks = (IHookModel)Activator.CreateInstance(typed.GetType("TypeD.Models.HookModel", true));
+            var panels = (IPanelModel)Activator.CreateInstance(typed.GetType("TypeD.Models.PanelModel", true));
+            var resources = new TestResources(hooks, panels);
+            panels.Init(resources);
+            var factoryType = Assembly.Load("TypeDitor").GetType("TypeDitor.View.TypeDock.TypeDockFactory", true);
+            var factory = (Factory)Activator.CreateInstance(factoryType, resources);
+            foreach (var (id, position) in new[]
+            {
+                ("typed_componentexplorer", Alignment.Left),
+                ("typed_componentbrowser", Alignment.Left),
+                ("typed_viewer", Alignment.Unset),
+                ("typed_content", Alignment.Bottom),
+                ("typed_output", Alignment.Bottom),
+                ("typed_properties", Alignment.Right),
+                ("typed_commandhistory", Alignment.Right),
+                ("typed_property_editor", Alignment.Right)
+            })
+            {
+                panels.AttachPanel(id, id, new TextBlock(), position);
+            }
+
+            var layout = factory.CreateLayout();
+            factoryType.GetMethod("InitializeLayout").Invoke(factory, new object[] { layout });
+
+            Assert.Equal("typed_main_left", factory.FindDockable(layout, dockable => dockable.Id == "typed_componentexplorer").Owner.Id);
+            Assert.Equal("typed_main_componentbrowser", factory.FindDockable(layout, dockable => dockable.Id == "typed_componentbrowser").Owner.Id);
+            Assert.Equal("typed_main_center", factory.FindDockable(layout, dockable => dockable.Id == "typed_viewer").Owner.Id);
+            Assert.Equal("typed_main_bottom", factory.FindDockable(layout, dockable => dockable.Id == "typed_content").Owner.Id);
+            Assert.Equal("typed_main_bottom", factory.FindDockable(layout, dockable => dockable.Id == "typed_output").Owner.Id);
+            Assert.Equal("typed_main_right", factory.FindDockable(layout, dockable => dockable.Id == "typed_properties").Owner.Id);
+            Assert.Equal("typed_main_right", factory.FindDockable(layout, dockable => dockable.Id == "typed_commandhistory").Owner.Id);
+            Assert.Equal("typed_main_property_editor", factory.FindDockable(layout, dockable => dockable.Id == "typed_property_editor").Owner.Id);
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task FloatedPanelIsShownAndRestored()
     {
         using var session = HeadlessUnitTestSession.StartNew(typeof(TestAppBuilder));

@@ -174,6 +174,9 @@ namespace TypeDitor.View.TypeDock
                 CreatePanelTool(panel);
             }
 
+            if (HasDefaultLayoutPanels(panels))
+                return CreateDefaultLayout(panels);
+
             var leftTools = panels
                 .Where(panel => panel.DefaultDockPosition == Alignment.Left)
                 .Select(panel => _tools[panel.ID])
@@ -254,6 +257,112 @@ namespace TypeDitor.View.TypeDock
                 Title = "TypeO",
                 VisibleDockables = CreateList<IDockable>(mainLayout),
                 ActiveDockable = mainLayout
+            };
+        }
+
+        private bool HasDefaultLayoutPanels(IReadOnlyList<TypeD.View.Panel> panels)
+        {
+            var panelIds = panels.Select(panel => panel.ID).ToHashSet(StringComparer.Ordinal);
+            return new[]
+            {
+                "typed_componentexplorer",
+                "typed_componentbrowser",
+                "typed_viewer",
+                "typed_content",
+                "typed_output",
+                "typed_properties",
+                "typed_commandhistory",
+                "typed_property_editor"
+            }.All(panelIds.Contains);
+        }
+
+        private IRootDock CreateDefaultLayout(IReadOnlyList<TypeD.View.Panel> panels)
+        {
+            var panelsByPosition = panels.ToLookup(panel => panel.DefaultDockPosition);
+            var leftPanels = panelsByPosition[Alignment.Left].ToList();
+            var rightPanels = panelsByPosition[Alignment.Right].ToList();
+            var bottomPanels = panelsByPosition[Alignment.Bottom].ToList();
+
+            var explorerTools = leftPanels
+                .Where(panel => panel.ID == "typed_componentexplorer")
+                .Concat(leftPanels.Where(panel => panel.ID != "typed_componentexplorer" && panel.ID != "typed_componentbrowser"))
+                .Select(panel => _tools[panel.ID])
+                .ToList();
+            var browserTools = leftPanels
+                .Where(panel => panel.ID == "typed_componentbrowser")
+                .Select(panel => _tools[panel.ID])
+                .ToList();
+            var propertiesTools = rightPanels
+                .Where(panel => panel.ID == "typed_properties" || panel.ID == "typed_commandhistory")
+                .Concat(rightPanels.Where(panel => panel.ID != "typed_properties"
+                    && panel.ID != "typed_commandhistory" && panel.ID != "typed_property_editor"))
+                .Select(panel => _tools[panel.ID])
+                .ToList();
+            var propertyEditorTools = rightPanels
+                .Where(panel => panel.ID == "typed_property_editor")
+                .Select(panel => _tools[panel.ID])
+                .ToList();
+            var centerTools = panels
+                .Where(panel => panel.DefaultDockPosition == Alignment.Unset)
+                .Select(panel => _tools[panel.ID])
+                .ToList();
+            var bottomDock = CreateToolDock("typed_main_bottom", Alignment.Bottom,
+                bottomPanels.Select(panel => _tools[panel.ID]).ToList());
+            var leftExplorerDock = CreateToolDock("typed_main_left", Alignment.Left, explorerTools);
+            var leftBrowserDock = CreateToolDock("typed_main_componentbrowser", Alignment.Left, browserTools);
+            var rightPropertiesDock = CreateToolDock("typed_main_right", Alignment.Right, propertiesTools);
+            var rightPropertyEditorDock = CreateToolDock("typed_main_property_editor", Alignment.Right, propertyEditorTools);
+            var centerDock = CreateToolDock(CenterDockId, Alignment.Unset, centerTools);
+
+            var leftArea = CreateSplitDock(
+                "typed_main_left_layout", Orientation.Vertical, leftExplorerDock, leftBrowserDock, 0.66);
+            var centerArea = CreateSplitDock(
+                "typed_main_center_layout", Orientation.Vertical, centerDock, bottomDock, 0.67);
+            var rightArea = CreateSplitDock(
+                "typed_main_right_layout", Orientation.Vertical, rightPropertiesDock, rightPropertyEditorDock, 0.66);
+            var mainLayout = CreateSplitDock(
+                "typed_main_layout", Orientation.Horizontal, leftArea, centerArea, 0.18, rightArea, 0.61);
+
+            return new RootDock
+            {
+                Id = "typed_main_root",
+                Title = "TypeO",
+                VisibleDockables = CreateList<IDockable>(mainLayout),
+                ActiveDockable = mainLayout
+            };
+        }
+
+        private ProportionalDock CreateSplitDock(
+            string id,
+            Orientation orientation,
+            IDock first,
+            IDock second,
+            double firstProportion,
+            IDock third = null,
+            double secondProportion = 1)
+        {
+            first.Proportion = firstProportion;
+            second.Proportion = third == null ? 1 - firstProportion : secondProportion;
+            var dockables = third == null
+                ? CreateList<IDockable>(
+                    first,
+                    new ProportionalDockSplitter { CanResize = true },
+                    second)
+                : CreateList<IDockable>(
+                    first,
+                    new ProportionalDockSplitter { CanResize = true },
+                    second,
+                    new ProportionalDockSplitter { CanResize = true },
+                    third);
+
+            if (third != null)
+                third.Proportion = 1 - firstProportion - secondProportion;
+
+            return new ProportionalDock
+            {
+                Id = id,
+                Orientation = orientation,
+                VisibleDockables = dockables
             };
         }
 
