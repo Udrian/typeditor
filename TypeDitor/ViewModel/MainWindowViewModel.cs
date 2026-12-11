@@ -91,6 +91,9 @@ namespace TypeDitor.ViewModel
         public ClosePanelCommand ClosePanelCommand { get; set; }
         // Data
         public Project LoadedProject { get; private set; }
+        public string WindowTitle => LoadedProject.IsPartiallyLoaded
+            ? $"{LoadedProject.ProjectName} (incomplete load)"
+            : LoadedProject.ProjectName;
         public string SaveStatus
         {
             get => _saveStatus;

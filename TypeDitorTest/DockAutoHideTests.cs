@@ -4,6 +4,7 @@ using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Input.Raw;
+using Avalonia.Interactivity;
 using Avalonia.Themes.Fluent;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -15,11 +16,49 @@ using Dock.Model.Controls;
 using Dock.Model.Core;
 using TypeD;
 using TypeD.Models.Interfaces;
+using TypeDitor.View.Dialogs.Project;
 
 namespace TypeDitorTest;
 
 public class DockAutoHideTests
 {
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ErrorDialogReturnsTheRecoveryDecision(bool openAnyway)
+    {
+        using var session = HeadlessUnitTestSession.StartNew(typeof(TestAppBuilder));
+        await session.Dispatch(() =>
+        {
+            var owner = new Window();
+            owner.Show();
+            var dialog = new ErrorDetailsDialog("Error", "Failed", "Warning", "Details", allowOpenAnyway: true);
+            var result = dialog.ShowDialog<bool>(owner);
+            var button = dialog.FindControl<Button>("OpenAnywayButton");
+            Assert.True(button.IsVisible);
+
+            if (openAnyway)
+                button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            else
+                dialog.Close();
+
+            Assert.True(result.IsCompleted);
+            Assert.Equal(openAnyway, result.Result);
+            owner.Close();
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task OrdinaryErrorDialogDoesNotOfferRecovery()
+    {
+        using var session = HeadlessUnitTestSession.StartNew(typeof(TestAppBuilder));
+        await session.Dispatch(() =>
+        {
+            var dialog = new ErrorDetailsDialog("Error", "Failed", "Hint", "Details");
+            Assert.False(dialog.FindControl<Button>("OpenAnywayButton").IsVisible);
+        }, CancellationToken.None);
+    }
+
     [Fact]
     public async Task DefaultLayoutMatchesTheStandardPanelArrangement()
     {

@@ -59,6 +59,7 @@ namespace TypeDitor.Commands
             OpenProjectProgressDialog progressDialog = null;
             var logLines = new ConcurrentQueue<string>();
             var currentStep = "Starting";
+            Project partiallyLoadedProject = null;
             const string LogName = "OpenProjectErrorLog";
             //Open project
             if (!string.IsNullOrEmpty(path))
@@ -115,7 +116,7 @@ namespace TypeDitor.Commands
                         currentStep = string.IsNullOrEmpty(update.SubTask) ? update.Message : $"{update.Message} ({update.SubTask})";
                         logLines.Enqueue($"[{DateTime.Now:HH:mm:ss}] > {currentStep}");
                         progressDialog.Report(update);
-                    });
+                    }, project => partiallyLoadedProject = project);
                     if (loadedProject != null)
                     {
                         RecentProvider.Add(loadedProject.ProjectFilePath, loadedProject.ProjectName);
@@ -138,11 +139,44 @@ namespace TypeDitor.Commands
                     details.AppendLine("Exception:");
                     details.AppendLine(e.ToString());
 
-                    ShowErrorDetails(
+                    var dialog = new ErrorDetailsDialog(
                         "Could not open the project",
                         $"{Path.GetFileNameWithoutExtension(path)} failed to load while: {currentStep}.{Environment.NewLine}{Environment.NewLine}{e.Message}",
-                        "Check that the project file and its modules are intact and that git, dotnet and typer are available. Show the details for the log of what happened before the error.",
-                        details.ToString());
+                        partiallyLoadedProject?.IsPartiallyLoaded != true
+                            ? "Check that the project file and its modules are intact and that git, dotnet and typer are available."
+                            : "Open anyway uses the state loaded so far. Components or modules may be missing, and editing or saving can overwrite incomplete data. Fix the issue and reopen the project for a complete load.",
+                        details.ToString(),
+                        allowOpenAnyway: partiallyLoadedProject?.IsPartiallyLoaded == true);
+                    if (await dialog.ShowDialog<bool>(ViewModelBase.MainWindow))
+                    {
+                        try
+                        {
+                            try
+                            {
+                                ProjectModel.StartWatching(partiallyLoadedProject);
+                            }
+                            catch (Exception watchError)
+                            {
+                                LogModel.Log($"Could not watch partially loaded project {path}: {watchError}");
+                                var watchDialog = new ErrorDetailsDialog(
+                                    "Automatic rebuild unavailable",
+                                    "The project will open, but automatic rebuilds could not be enabled.",
+                                    "Fix the project and reopen it to restore automatic rebuilds.",
+                                    watchError.ToString());
+                                await watchDialog.ShowDialog(ViewModelBase.MainWindow);
+                            }
+                            RecentProvider.Add(partiallyLoadedProject.ProjectFilePath, partiallyLoadedProject.ProjectName);
+                            LogModel.Log($"Opening {path} with an incomplete project load after failure during {currentStep}: {e}");
+                            OpenMainWindow(partiallyLoadedProject);
+                        }
+                        catch (Exception openError)
+                        {
+                            ProjectModel.StopWatching(partiallyLoadedProject);
+                            LogModel.Log($"Could not open partially loaded project {path}: {openError}");
+                            ShowErrorDetails("Could not open the project", openError.Message,
+                                "Fix the load error and try opening the project again.", openError.ToString());
+                        }
+                    }
                 }
                 finally
                 {
