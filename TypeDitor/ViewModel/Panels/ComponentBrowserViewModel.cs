@@ -5,6 +5,7 @@ using Avalonia.Controls;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using Avalonia.Threading;
+using CommunityToolkit.Mvvm.ComponentModel;
 using TypeD.Models;
 using TypeD.Helpers;
 using TypeD.Models.Data;
@@ -16,9 +17,15 @@ namespace TypeDitor.ViewModel.Panels
 {
     internal class ComponentBrowserViewModel : ViewModelBase
     {
-        public class Node
+        public class Node : ObservableObject
         {
             public TypeD.Models.Data.Project Project { get; set; }
+            private bool isExpanded;
+            public bool IsExpanded
+            {
+                get => isExpanded;
+                set => SetProperty(ref isExpanded, value);
+            }
             private ToolTip toolTip;
             public ToolTip ToolTip => Context.Item is Component ? toolTip ??= new ToolTip() : null;
             public Bitmap Icon
@@ -52,6 +59,15 @@ namespace TypeDitor.ViewModel.Panels
             }
             public TypeD.View.TreeNodes.Node Context { get; set; }
             public ObservableCollection<Node> Nodes { get; set; }
+
+            public void UpdateContext(TypeD.View.TreeNodes.Node context)
+            {
+                Context = context;
+                OnPropertyChanged(nameof(Name));
+                OnPropertyChanged(nameof(Icon));
+                OnPropertyChanged(nameof(Component));
+                OnPropertyChanged(nameof(ToolTip));
+            }
         }
 
         // Models
@@ -65,6 +81,7 @@ namespace TypeDitor.ViewModel.Panels
         // Data
         public Project LoadedProject { get; private set; }
         ObservableCollection<Node> Nodes { get; set; }
+        private bool updatingTree;
 
         // Commands
 
@@ -78,28 +95,65 @@ namespace TypeDitor.ViewModel.Panels
             TreeView = treeView;
 
             HookModel.AddHook<ComponentTreeBuiltHook>(BuildTree);
-            Nodes = TreeToNodeList(LoadedProject.ComponentTree.Nodes);
+            Nodes = new ObservableCollection<Node>();
+            SyncTree(LoadedProject.ComponentTree.Nodes, Nodes);
             TreeView.ItemsSource = Nodes;
 
         }
 
         // Functions
-        private ObservableCollection<Node> TreeToNodeList(IList<TypeD.View.TreeNodes.Node> treeNodes)
+        private void SyncTree(IList<TypeD.View.TreeNodes.Node> treeNodes, ObservableCollection<Node> nodes)
         {
-            var nodes = new ObservableCollection<Node>();
+            var ordered = treeNodes
+                .OrderBy(node => node.Key, StringComparer.OrdinalIgnoreCase)
+                .ThenBy(node => node.Key, StringComparer.Ordinal)
+                .ThenBy(node => node.Item is Component ? 1 : 0)
+                .ToList();
 
-            foreach(var treeNode in treeNodes)
+            for (var i = nodes.Count - 1; i >= 0; i--)
             {
-                nodes.Add(new Node()
-                {
-                    Project = LoadedProject,
-                    Context = treeNode,
-                    Nodes = TreeToNodeList(treeNode.Nodes)
-                });
+                if (!ordered.Any(node => SameNode(nodes[i], node)))
+                    nodes.RemoveAt(i);
             }
 
-            return nodes;
+            for (var i = 0; i < ordered.Count; i++)
+            {
+                var treeNode = ordered[i];
+                var existingIndex = -1;
+                for (var j = i; j < nodes.Count; j++)
+                {
+                    if (SameNode(nodes[j], treeNode))
+                    {
+                        existingIndex = j;
+                        break;
+                    }
+                }
+
+                if (existingIndex < 0)
+                {
+                    nodes.Insert(i, new Node
+                    {
+                        Project = LoadedProject,
+                        Context = treeNode,
+                        Nodes = new ObservableCollection<Node>()
+                    });
+                }
+                else
+                {
+                    if (existingIndex != i)
+                        nodes.Move(existingIndex, i);
+                    nodes[i].UpdateContext(treeNode);
+                }
+
+                SyncTree(treeNode.Nodes, nodes[i].Nodes);
+            }
         }
+
+        private static bool SameNode(Node node, TypeD.View.TreeNodes.Node treeNode) =>
+            node.Key == treeNode.Key && (node.Context.Item is Component) == (treeNode.Item is Component);
+
+        private static bool ContainsNode(IEnumerable<Node> nodes, Node selected) =>
+            nodes.Any(node => ReferenceEquals(node, selected) || ContainsNode(node.Nodes, selected));
 
         public void DoubleClickItem(Node node)
         {
@@ -121,7 +175,8 @@ namespace TypeDitor.ViewModel.Panels
 
         public void SelectionChanged(Node node)
         {
-            NodeSelectionModel.SetComponentBrowserActive(LoadedProject, node?.Context.Item as Component);
+            if (!updatingTree)
+                NodeSelectionModel.SetComponentBrowserActive(LoadedProject, node?.Context.Item as Component);
         }
 
         public void BrowserFocused()
@@ -143,40 +198,23 @@ namespace TypeDitor.ViewModel.Panels
 
             Dispatcher.UIThread.Invoke(() =>
             {
-                var treeNodes = TreeToNodeList(LoadedProject.ComponentTree.Nodes);
-                Buildtree(treeNodes, Nodes);
+                var browserActive = NodeSelectionModel.IsComponentBrowserActive
+                    && ReferenceEquals(NodeSelectionModel.Project, LoadedProject);
+                updatingTree = true;
+                try
+                {
+                    SyncTree(LoadedProject.ComponentTree.Nodes, Nodes);
+                    if (TreeView.SelectedItem is Node selected && !ContainsNode(Nodes, selected))
+                        TreeView.SelectedItem = null;
+                }
+                finally
+                {
+                    updatingTree = false;
+                }
+
+                if (browserActive)
+                    SelectionChanged(TreeView.SelectedItem as Node);
             });
-        }
-
-        private static void Buildtree(IList<Node> treeNodes, IList<Node> nodes)
-        {
-            for (var i = 0; i < treeNodes.Count; i++)
-            {
-                var treeNode = treeNodes[i];
-                var existingIndex = -1;
-                for (var j = i; j < nodes.Count; j++)
-                {
-                    if (nodes[j].Key == treeNode.Key)
-                    {
-                        existingIndex = j;
-                        break;
-                    }
-                }
-
-                if (existingIndex == i)
-                {
-                    nodes[i] = treeNode;
-                }
-                else
-                {
-                    if (existingIndex >= 0)
-                        nodes.RemoveAt(existingIndex);
-                    nodes.Insert(i, treeNode);
-                }
-            }
-
-            while (nodes.Count > treeNodes.Count)
-                nodes.RemoveAt(nodes.Count - 1);
         }
     }
 }

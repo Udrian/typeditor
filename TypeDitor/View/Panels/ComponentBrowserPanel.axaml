@@ -13,6 +13,11 @@
               SelectionChanged="TreeView_SelectionChanged"
               GotFocus="TreeView_GotFocus"
               KeyDown="TreeView_KeyDown">
+        <TreeView.Styles>
+            <Style Selector="TreeViewItem">
+                <Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}"/>
+            </Style>
+        </TreeView.Styles>
         <TreeView.ItemTemplate>
             <TreeDataTemplate ItemsSource="{Binding Nodes}">
                 <Grid Background="Transparent" ToolTip.Tip="{Binding ToolTip}" ToolTip.ToolTipOpening="ComponentToolTip_Opening">
