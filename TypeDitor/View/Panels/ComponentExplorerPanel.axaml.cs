@@ -6,7 +6,9 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using TypeD.Helpers;
 using TypeD.Models.Data;
+using TypeD.Models;
 using TypeD.Models.Interfaces;
+using TypeD.ViewModel;
 using TypeDitor.ViewModel.Panels;
 
 namespace TypeDitor.View.Panels
@@ -35,6 +37,7 @@ namespace TypeDitor.View.Panels
             ComponentsTree.AddHandler(KeyDownEvent, ComponentsTree_KeyDown, RoutingStrategies.Tunnel);
             DragDrop.AddDragOverHandler(ComponentsTree, ComponentsTree_DragOver);
             DragDrop.AddDropHandler(ComponentsTree, ComponentsTree_Drop);
+            DragDrop.AddDragLeaveHandler(ComponentsTree, (_, _) => ClearDropIndicator());
         }
 
         private PointerPressedEventArgs _pressed;
@@ -158,6 +161,20 @@ namespace TypeDitor.View.Panels
         {
             e.Handled = true;
             var target = NodeAt(e, out var row);
+            if (ViewerDragPayload.Component is { } definition)
+            {
+                if (target == null || !ViewModel.CanAddChild(target.Component, definition))
+                {
+                    ClearDropIndicator();
+                    e.DragEffects = DragDropEffects.None;
+                    return;
+                }
+                if (!ReferenceEquals(_dropNode, target)) ClearDropIndicator();
+                _dropNode = target;
+                target.SetDrop(MovePosition.Child);
+                e.DragEffects = DragDropEffects.Copy;
+                return;
+            }
             var position = PositionAt(e, row);
             if (_dragNode == null || _dragSelection == null || target == null
                 || _dragSelection.Contains(target.Component)
@@ -183,6 +200,15 @@ namespace TypeDitor.View.Panels
             var target = NodeAt(e, out var row);
             var position = PositionAt(e, row);
             ClearDropIndicator();
+            if (ViewerDragPayload.Component is { } definition)
+            {
+                var added = target != null && ViewModel.AddChild(target.Component, definition);
+                e.DragEffects = added ? DragDropEffects.Copy : DragDropEffects.None;
+                if (!added)
+                    ViewModelBase.ResourceModel.Get<ILogModel>().Log("The dragged component cannot be added as a child at this tree location.");
+                else FocusTree();
+                return;
+            }
             if (node == null || selection == null || target == null || selection.Contains(target.Component))
                 return;
 

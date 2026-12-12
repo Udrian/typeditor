@@ -1,6 +1,9 @@
 using System.Reflection;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
+using Avalonia.Input;
+using TypeD.Models;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using TypeD;
@@ -15,6 +18,95 @@ namespace TypeDitorTest;
 
 public class ComponentBrowserTests
 {
+    [Fact]
+    public async Task BrowserDefinitionsDropAsChildrenThroughTheAddCommand()
+    {
+        using var session = HeadlessUnitTestSession.StartNew(typeof(DockAutoHideTests.TestAppBuilder));
+        await session.Dispatch(() =>
+        {
+            var assembly = typeof(TypeDInit).Assembly;
+            var hooks = (IHookModel)Activator.CreateInstance(assembly.GetType("TypeD.Models.HookModel", true));
+            var registry = (IEditorCommandRegistry)Activator.CreateInstance(assembly.GetType("TypeD.Models.EditorCommandRegistry", true));
+            var dto = Activator.CreateInstance(assembly.GetType("TypeD.Models.DTO.ProjectDTO", true));
+            var project = (Project)Activator.CreateInstance(typeof(Project),
+                BindingFlags.Instance | BindingFlags.NonPublic, null, new[] { Path.GetTempPath(), dto }, null);
+            var root = new Component { ClassName = "Root" };
+            var target = new Component { ClassName = "Target" };
+            root.Children.Add(target);
+            typeof(Component).GetProperty(nameof(Component.ParentComponent)).SetValue(target, root);
+            var selection = DispatchProxy.Create<INodeSelectionModel, CallbackProxy>();
+            ((CallbackProxy)selection).Callback = (method, _) => method.Name switch
+            {
+                "get_Project" => project, "get_OpenedComponent" => root,
+                "get_SelectedNodes" => Array.Empty<Component>(), _ => null
+            };
+            var logs = new List<string>();
+            var logger = DispatchProxy.Create<ILogModel, CallbackProxy>();
+            ((CallbackProxy)logger).Callback = (_, args) => { logs.Add((string)args[0]); return null; };
+            var settings = DispatchProxy.Create<ISettingModel, CallbackProxy>();
+            ((CallbackProxy)settings).Callback = (_, _) => null;
+            var notifications = (IUINotifyModel)Activator.CreateInstance(assembly.GetType("TypeD.Models.UINotifyModel", true));
+            var resources = new TestResources(hooks, selection, notifications, registry, settings, logger);
+            registry.Init(resources);
+            var requests = new List<AddNodeCommandData>();
+            var allowed = true;
+            using var registration = registry.Register("node.add-child", "Add child", "", "global", null,
+                parameter => requests.Add(Assert.IsType<AddNodeCommandData>(parameter)),
+                parameter => allowed && parameter is AddNodeCommandData request && ReferenceEquals(request.Node, target));
+            var resourceProperty = typeof(ViewModelBase).GetProperty(nameof(ViewModelBase.ResourceModel));
+            var previousResources = ViewModelBase.ResourceModel;
+            resourceProperty.SetValue(null, resources);
+            Window window = null;
+            try
+            {
+                var panel = new ComponentExplorerPanel(project);
+                window = new Window { Width = 500, Height = 500, Content = panel };
+                window.Show();
+                hooks.Shoot(new ComponentFocusHook { Project = project, Component = root, Root = true });
+                Update(window);
+                var model = Assert.IsType<ComponentExplorerViewModel>(panel.DataContext);
+                var targetNode = Assert.Single(Assert.Single(model.Nodes).Nodes);
+                var row = panel.GetVisualDescendants().OfType<Border>()
+                    .Single(border => border.Classes.Contains("noderow") && ReferenceEquals(border.DataContext, targetNode));
+                var definition = new Component { ClassName = "Dragged" };
+                ViewerDragPayload.SetComponent(definition);
+                DragEventArgs Drag(Avalonia.Interactivity.RoutedEvent<DragEventArgs> routedEvent)
+                {
+                    var data = new DataTransfer();
+                    data.Add(DataTransferItem.CreateText(definition.FullName));
+                    var drag = new DragEventArgs(routedEvent, data, row, new Point(10, 1), KeyModifiers.None);
+                    row.RaiseEvent(drag);
+                    return drag;
+                }
+                Assert.Equal(DragDropEffects.Copy, Drag(DragDrop.DragOverEvent).DragEffects);
+                Assert.True(targetNode.IsDropChild);
+                Assert.False(targetNode.IsDropBefore);
+                Assert.Equal(DragDropEffects.Copy, Drag(DragDrop.DropEvent).DragEffects);
+                var request = Assert.Single(requests);
+                Assert.Same(project, request.Project);
+                Assert.Same(target, request.Node);
+                Assert.Same(definition, request.Definition);
+                Assert.False(targetNode.IsDropChild);
+                allowed = false;
+                Assert.Equal(DragDropEffects.None, Drag(DragDrop.DragOverEvent).DragEffects);
+                Assert.Equal(DragDropEffects.None, Drag(DragDrop.DropEvent).DragEffects);
+                Assert.Single(requests);
+                Assert.Single(logs);
+                allowed = true;
+                Drag(DragDrop.DragOverEvent);
+                Assert.True(targetNode.IsDropChild);
+                Drag(DragDrop.DragLeaveEvent);
+                Assert.False(targetNode.IsDropChild);
+            }
+            finally
+            {
+                ViewerDragPayload.Clear();
+                window?.Close();
+                resourceProperty.SetValue(null, previousResources);
+            }
+        }, CancellationToken.None);
+    }
+
     [Fact]
     public async Task RebuildingTreePreservesStateAndRefreshesSelectedComponent()
     {
@@ -125,12 +217,22 @@ public class ComponentBrowserTests
         window.UpdateLayout();
     }
 
-    private sealed class TestResources(IHookModel hooks, INodeSelectionModel selection, IUINotifyModel notifications) : IResourceModel
+    public class CallbackProxy : DispatchProxy
+    {
+        public Func<MethodInfo, object[], object> Callback { get; set; }
+        protected override object Invoke(MethodInfo method, object[] args) => Callback(method, args);
+    }
+
+    private sealed class TestResources(IHookModel hooks, INodeSelectionModel selection, IUINotifyModel notifications,
+        IEditorCommandRegistry commands = null, ISettingModel settings = null, ILogModel logger = null) : IResourceModel
     {
         public void Init(IResourceModel resources) { }
         public T Get<T>() where T : class =>
             typeof(T) == typeof(IHookModel) ? (T)hooks :
             typeof(T) == typeof(INodeSelectionModel) ? (T)selection :
+            typeof(T) == typeof(IEditorCommandRegistry) ? (T)commands :
+            typeof(T) == typeof(ISettingModel) ? (T)settings :
+            typeof(T) == typeof(ILogModel) ? (T)logger :
             typeof(T) == typeof(IUINotifyModel) ? (T)notifications : null;
         public T Get<T>(string key) where T : class => throw new NotImplementedException();
         public void Add(List<object> values) => throw new NotImplementedException();

@@ -53,6 +53,11 @@ Autosaves and save activity are stored under the local application data
 
 ## Panels
 
+Drag component definitions from the Component Browser onto a Component Explorer
+row to add children through the normal add-child command. The row highlights only
+when its child filters and limits allow the definition. Existing explorer-node
+drags continue to move or reorder nodes; definition drops always add children.
+
 Use a panel's Auto Hide control to move it to an edge tab. Click the tab to
 show the panel temporarily, or pin it again to keep it visible. Auto-hidden
 panels remain checked in **View > Panels**; uncheck one to close it.
