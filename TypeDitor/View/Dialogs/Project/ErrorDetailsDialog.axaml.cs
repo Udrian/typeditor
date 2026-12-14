@@ -15,7 +15,7 @@ namespace TypeDitor.View.Dialogs.Project
             _details = "";
         }
 
-        public ErrorDetailsDialog(string title, string summary, string hint, string details) : this()
+        public ErrorDetailsDialog(string title, string summary, string hint, string details, bool allowOpenAnyway = false) : this()
         {
             _details = details;
             TitleText.Text = title;
@@ -24,6 +24,7 @@ namespace TypeDitor.View.Dialogs.Project
             HintText.IsVisible = !string.IsNullOrEmpty(hint);
             DetailsBox.Text = details;
             DetailsButton.IsVisible = !string.IsNullOrWhiteSpace(details);
+            OpenAnywayButton.IsVisible = allowOpenAnyway;
         }
 
         private void OnToggleDetails(object sender, RoutedEventArgs e)
@@ -49,6 +50,11 @@ namespace TypeDitor.View.Dialogs.Project
         private void OnClose(object sender, RoutedEventArgs e)
         {
             Close();
+        }
+
+        private void OnOpenAnyway(object sender, RoutedEventArgs e)
+        {
+            Close(true);
         }
     }
 }

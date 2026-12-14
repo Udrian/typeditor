@@ -510,6 +510,18 @@ namespace TypeDitor.ViewModel.Panels
             return nodes.Any(node => ComponentMoveRules.TryResolve(node, target, position, out _, out _));
         }
 
+        public bool CanAddChild(Component parent, Component definition)
+        {
+            return EditorCommandRegistry.Commands.FirstOrDefault(command => command.Id == "node.add-child")
+                ?.CanExecute(new AddNodeCommandData { Project = LoadedProject, Node = parent, Definition = definition }) == true;
+        }
+
+        public bool AddChild(Component parent, Component definition)
+        {
+            return EditorCommandRegistry.Execute("node.add-child",
+                new AddNodeCommandData { Project = LoadedProject, Node = parent, Definition = definition });
+        }
+
         public bool CommitRename(Node node)
         {
             var nameProperty = node.Component.Properties.FirstOrDefault(property => property.Name == "Name");
