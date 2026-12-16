@@ -20,6 +20,7 @@ using TypeDitor.View.Dialogs.Project;
 
 namespace TypeDitorTest;
 
+[Collection("Avalonia UI")]
 public class DockAutoHideTests
 {
     [Theory]

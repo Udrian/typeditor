@@ -16,6 +16,7 @@ using TypeDitor.ViewModel.Panels;
 
 namespace TypeDitorTest;
 
+[Collection("Avalonia UI")]
 public class ComponentBrowserTests
 {
     [Fact]
