@@ -64,6 +64,17 @@ panels remain checked in **View > Panels**; uncheck one to close it.
 Panels can also be floated in separate windows and are restored with the dock
 layout.
 
+The **Layouting** toolbar lets you create a named layout from the current
+arrangement, save changes to it, reset it, or delete it. Selecting a layout
+restores its saved panel and toolbar arrangement, including toolbar visibility.
+Older saved layouts retain the current toolbar arrangement until saved again.
+**Original** restores the default layout and
+cannot be overwritten or deleted. The current session arrangement is saved
+separately and restored when reopening the editor.
+The command palette also provides **Save layout** for the selected writable
+layout and **Load layout** to choose any saved layout. Press **Enter** in the
+layout list to load the selected layout.
+
 Run the auto-hide regression tests with
 `dotnet test TypeDitorTest\TypeDitorTest.csproj --filter FullyQualifiedName~DockAutoHideTests`.
 

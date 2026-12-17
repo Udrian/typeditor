@@ -78,7 +78,7 @@ namespace TypeDitor.ViewModel
         IEditorCommandRegistry EditorCommandRegistry { get; set; }
         ICommandHistoryModel CommandHistoryModel { get; set; }
         ICrashModel CrashModel { get; set; }
-        private HashSet<string> HiddenToolbarGroups { get; set; } = new(StringComparer.Ordinal);
+        private ToolbarLayout ToolbarLayout { get; set; }
 
         // Commands
         public BuildProjectCommand BuildProjectCommand { get; set; }
@@ -106,6 +106,7 @@ namespace TypeDitor.ViewModel
             }
         }
         public TypeDockFactory DockFactory { get; }
+        private DockLayoutPresets LayoutPresets { get; set; }
         private IRootDock _layout;
         private bool _dockLayoutSavedOnClose;
         public IRootDock Layout
@@ -460,8 +461,9 @@ namespace TypeDitor.ViewModel
             DockFactory.HiddenPanelLocations = dockLayoutSetting.DockPanelLocations.Value;
             DockFactory.HiddenPanelLocationsChanged += () =>
             {
-                dockLayoutSetting.DockPanelLocations.Value = DockFactory.HiddenPanelLocations;
-                SettingModel.SetContext(dockLayoutSetting);
+                var setting = SettingModel.GetContext<MainWindowSettingContext>(SettingLevel.User);
+                setting.DockPanelLocations.Value = DockFactory.HiddenPanelLocations;
+                SettingModel.SetContext(setting);
             };
             var savedDockLayout = dockLayoutSetting.DockLayout.Value;
             IRootDock layout;
@@ -484,8 +486,11 @@ namespace TypeDitor.ViewModel
                 }
             }
 
-            DockFactory.InitializeLayout(layout);
-            Layout = layout;
+            Layout = DockFactory.InitializeLayout(layout);
+            ToolbarLayout = new ToolbarLayout(mainWindow.ToolbarPanel, SettingModel);
+            LayoutPresets = new DockLayoutPresets(DockFactory, SettingModel, Layout, ToolbarLayout);
+            LayoutPresets.LayoutChanged += () => Layout = LayoutPresets.Layout;
+            CommandRegistrations.AddRange(LayoutCommands.Register(EditorCommandRegistry, LayoutPresets, mainWindow));
             DockFactory.DockableAdded += (_, _) => SaveDockLayout();
             DockFactory.DockableRemoved += (_, _) => SaveDockLayout();
             DockFactory.DockableMoved += (_, _) => SaveDockLayout();
@@ -511,6 +516,11 @@ namespace TypeDitor.ViewModel
                 Name = "Simulation",
                 CreateControl = () => new SimulationToolbar(ResourceModel)
             });
+            initUIHook.Toolbar.Add("Layouting", new TypeD.View.ToolbarItem
+            {
+                Name = "Layouting",
+                CreateControl = () => new LayoutingToolbar(LayoutPresets, mainWindow)
+            });
 
             RegisterPanelCommands();
             
@@ -529,31 +539,8 @@ namespace TypeDitor.ViewModel
                 Click = param => RunProjectCommand.Execute(param)
             });
 
-            var toolbarSetting = SettingModel.GetContext<MainWindowSettingContext>(SettingLevel.User);
-            var groupOrder = toolbarSetting.ToolbarGroupOrder.Value?.Split(';', StringSplitOptions.RemoveEmptyEntries);
-            ViewHelper.InitToolbar(mainWindow.ToolbarPanel, toolbar, this, groupOrder);
-            var rows = System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, int>>(toolbarSetting.ToolbarGroupRows.Value)
-                ?? throw new System.Text.Json.JsonException("The toolbar group rows setting must be an object.");
-            mainWindow.ToolbarPanel.SetRows(rows);
-            mainWindow.ToolbarPanel.LayoutChanged = SaveToolbarLayout;
-            RestoreToolbarVisibility(mainWindow.ToolbarPanel, toolbarSetting.HiddenToolbarGroups.Value);
-        }
-
-        private void RestoreToolbarVisibility(Panel toolbar, string savedHiddenGroups)
-        {
-            var hiddenGroups = System.Text.Json.JsonSerializer.Deserialize<string[]>(savedHiddenGroups)
-                ?? throw new System.Text.Json.JsonException("The hidden toolbar groups setting must be an array.");
-            HiddenToolbarGroups = new HashSet<string>(hiddenGroups, StringComparer.Ordinal);
-            foreach (var group in toolbar.Children)
-                group.IsVisible = !HiddenToolbarGroups.Contains((string)group.Tag);
-        }
-
-        private void SaveToolbarLayout(IReadOnlyList<string> groupOrder, IReadOnlyDictionary<string, int> rows)
-        {
-            var setting = SettingModel.GetContext<MainWindowSettingContext>(SettingLevel.User);
-            setting.ToolbarGroupOrder.Value = string.Join(';', groupOrder);
-            setting.ToolbarGroupRows.Value = System.Text.Json.JsonSerializer.Serialize(rows);
-            SettingModel.SetContext(setting);
+            ViewHelper.InitToolbar(mainWindow.ToolbarPanel, toolbar, this);
+            ToolbarLayout.Initialize();
         }
 
         private void RegisterPanelCommands()
@@ -600,15 +587,7 @@ namespace TypeDitor.ViewModel
                 };
                 item.Click += (_, _) =>
                 {
-                    group.IsVisible = !group.IsVisible;
-                    if (group.IsVisible)
-                        HiddenToolbarGroups.Remove(name);
-                    else
-                        HiddenToolbarGroups.Add(name);
-
-                    var setting = SettingModel.GetContext<MainWindowSettingContext>(SettingLevel.User);
-                    setting.HiddenToolbarGroups.Value = System.Text.Json.JsonSerializer.Serialize(HiddenToolbarGroups);
-                    SettingModel.SetContext(setting);
+                    ToolbarLayout.ToggleVisibility(group);
                 };
                 menu.Items.Add(item);
             }
@@ -693,7 +672,7 @@ namespace TypeDitor.ViewModel
 
         private void SaveDockLayout()
         {
-            if (Layout == null || _dockLayoutSavedOnClose)
+            if (Layout == null || _dockLayoutSavedOnClose || LayoutPresets?.IsRestoring == true)
                 return;
 
             var setting = SettingModel.GetContext<MainWindowSettingContext>(SettingLevel.User);

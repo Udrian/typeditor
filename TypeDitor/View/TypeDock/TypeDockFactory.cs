@@ -23,6 +23,7 @@ namespace TypeDitor.View.TypeDock
         private readonly Dictionary<string, Tool> _tools = new(StringComparer.Ordinal);
         private readonly Dictionary<string, HiddenPanelLocation> _hiddenPanelLocations = new(StringComparer.Ordinal);
         private IRootDock _layout;
+        private bool _releasingLayout;
 
         private sealed class HiddenPanelLocation
         {
@@ -83,6 +84,8 @@ namespace TypeDitor.View.TypeDock
 
         private void OnDockableClosed(object sender, Dock.Model.Core.Events.DockableClosedEventArgs args)
         {
+            if (_releasingLayout)
+                return;
             var panel = PanelModel.GetPanels().FirstOrDefault(p => p.ID == args.Dockable?.Id);
             if (panel?.Open != true)
                 return;
@@ -226,7 +229,7 @@ namespace TypeDitor.View.TypeDock
                 HiddenPanelLocationsChanged?.Invoke();
         }
 
-        public void InitializeLayout(IRootDock layout)
+        public IRootDock InitializeLayout(IRootDock layout)
         {
             var panels = PanelModel.GetPanels();
             _layout = layout;
@@ -278,6 +281,27 @@ namespace TypeDitor.View.TypeDock
                     AddPanel(panel);
                 }
             }
+            return layout;
+        }
+
+        public void ReleaseLayout(IRootDock layout)
+        {
+            if (layout == null)
+                return;
+
+            _releasingLayout = true;
+            try
+            {
+                var tools = EnumerateDockables(layout).OfType<Tool>().ToList();
+                foreach (var tool in tools)
+                    tool.Content = null;
+                foreach (var window in layout.Windows?.ToArray() ?? Array.Empty<IDockWindow>())
+                    window.Exit();
+            }
+            finally
+            {
+                _releasingLayout = false;
+            }
         }
 
         private IList<IDockable> ObservableDockables(IList<IDockable> dockables)
@@ -287,7 +311,7 @@ namespace TypeDitor.View.TypeDock
                 : CreateList(dockables.ToArray());
         }
 
-        private bool IsLayoutValid(IRootDock layout)
+        public bool IsLayoutValid(IRootDock layout)
         {
             if (layout == null)
                 return false;

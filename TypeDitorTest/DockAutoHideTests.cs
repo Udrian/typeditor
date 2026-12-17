@@ -15,8 +15,14 @@ using Dock.Model.Avalonia.Json;
 using Dock.Model.Controls;
 using Dock.Model.Core;
 using TypeD;
+using TypeD.Models.Data;
+using TypeD.Models.Data.SaveContexts;
+using TypeD.Models.Data.SettingContexts;
 using TypeD.Models.Interfaces;
+using TypeDitor.View;
 using TypeDitor.View.Dialogs.Project;
+using TypeDitor.View.TypeDock;
+using TypeDitor.View.Toolbars;
 
 namespace TypeDitorTest;
 
@@ -141,6 +147,420 @@ public class DockAutoHideTests
 
             Assert.Equal("typed_main_bottom", factory.FindDockable(layout, dockable => dockable.Id == "typed_graph").Owner.Id);
             Assert.Equal("typed_main_center", factory.FindDockable(layout, dockable => dockable.Id == "typed_viewer").Owner.Id);
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task LayoutPresetsRestorePanelsAndKeepTheSessionSeparate()
+    {
+        using var session = HeadlessUnitTestSession.StartNew(typeof(TestAppBuilder));
+        await session.Dispatch(() =>
+        {
+            var typed = typeof(TypeDInit).Assembly;
+            var hooks = (IHookModel)Activator.CreateInstance(typed.GetType("TypeD.Models.HookModel", true));
+            var panels = (IPanelModel)Activator.CreateInstance(typed.GetType("TypeD.Models.PanelModel", true));
+            var resources = new TestResources(hooks, panels);
+            panels.Init(resources);
+            var factory = new TypeDockFactory(resources);
+            panels.AttachPanel("typed_viewer", "Viewer", new TextBlock { Text = "Viewer content" }, Alignment.Unset);
+            panels.AttachPanel("typed_graph", "Graph", new TextBlock { Text = "Graph content" }, Alignment.Unset);
+            panels.AttachPanel("left", "Left", new TextBlock { Text = "Left content" }, Alignment.Left);
+            var context = new MainWindowSettingContext();
+            var settings = DispatchProxy.Create<ISettingModel, ComponentBrowserTests.CallbackProxy>();
+            ((ComponentBrowserTests.CallbackProxy)(object)settings).Callback = (method, _) =>
+                method.Name == nameof(ISettingModel.GetContext) ? context : null;
+
+            var layout = factory.InitializeLayout(factory.CreateLayout());
+            var dockControl = new DockControl { InitializeFactory = true, InitializeLayout = true, Factory = factory, Layout = layout };
+            var window = new Window { Width = 900, Height = 600 };
+            var presets = new DockLayoutPresets(factory, settings, layout);
+            presets.LayoutChanged += () => dockControl.Layout = presets.Layout;
+            var toolbar = new LayoutingToolbar(presets, window);
+            var combo = toolbar.Children.OfType<ComboBox>().Single();
+            var saveButton = toolbar.Children.OfType<Button>().Single(button => Equals(button.Content, "Save"));
+            var deleteButton = toolbar.Children.OfType<Button>().Single(button => Equals(button.Content, "Delete"));
+            DockPanel.SetDock(toolbar, Avalonia.Controls.Dock.Top);
+            window.Content = new DockPanel { Children = { toolbar, dockControl } };
+            window.Show();
+            try
+            {
+                Update(window);
+                Assert.Equal(new[] { "Original" }, presets.Names);
+                Assert.False(presets.CanModify);
+                Assert.False(saveButton.IsEnabled);
+                Assert.False(deleteButton.IsEnabled);
+                Assert.Throws<InvalidOperationException>(presets.Save);
+                Assert.Throws<InvalidOperationException>(presets.Delete);
+                Assert.Throws<ArgumentException>(() => presets.Create("original"));
+
+                var left = factory.FindDockable(presets.Layout, dockable => dockable.Id == "left");
+                factory.FloatDockable(left);
+                Update(window);
+                var oldHost = Assert.IsType<HostWindow>(Assert.Single(presets.Layout.Windows).Host);
+                presets.Create("Floating");
+                Assert.True(presets.CanModify);
+                Assert.True(saveButton.IsEnabled);
+                Assert.True(deleteButton.IsEnabled);
+                Assert.Throws<ArgumentException>(() => presets.Create(" floating "));
+                combo.SelectedItem = "Original";
+                Update(window);
+                Assert.Empty(presets.Layout.Windows ?? Array.Empty<IDockWindow>());
+                Assert.False(oldHost.IsVisible);
+                Assert.Contains(window.GetVisualDescendants().OfType<TextBlock>(),
+                    text => text.Text == "Left content" && text.IsEffectivelyVisible);
+
+                combo.SelectedItem = "Floating";
+                Update(window);
+                var host = Assert.IsType<HostWindow>(Assert.Single(presets.Layout.Windows).Host);
+                host.UpdateLayout();
+                Assert.True(host.IsVisible);
+                Assert.Contains(host.GetVisualDescendants().OfType<TextBlock>(),
+                    text => text.Text == "Left content" && text.IsEffectivelyVisible);
+
+                panels.ClosePanel("typed_viewer");
+                presets.Create("Hidden");
+                panels.OpenPanel("typed_viewer");
+                presets.Reset();
+                Update(window);
+                Assert.False(panels.GetPanels().Single(panel => panel.ID == "typed_viewer").Open);
+                panels.OpenPanel("typed_viewer");
+                Update(window);
+                Assert.Contains(window.GetVisualDescendants().OfType<TextBlock>(),
+                    text => text.Text == "Viewer content" && text.IsEffectivelyVisible);
+                presets.Save();
+                panels.ClosePanel("typed_viewer");
+                presets.Reset();
+                Update(window);
+                Assert.True(panels.GetPanels().Single(panel => panel.ID == "typed_viewer").Open);
+
+                panels.ClosePanel("typed_viewer");
+                var serializer = new AvaloniaDockSerializer();
+                context.DockLayout.Value = serializer.Serialize(presets.Layout);
+                context.DockPanelLocations.Value = factory.HiddenPanelLocations;
+                var savedLayout = serializer.Deserialize<IRootDock>(context.DockLayout.Value);
+                factory.ReleaseLayout(presets.Layout);
+                factory.HiddenPanelLocations = context.DockPanelLocations.Value;
+                savedLayout = factory.InitializeLayout(savedLayout);
+                var restarted = new DockLayoutPresets(factory, settings, savedLayout);
+                dockControl.Layout = savedLayout;
+                restarted.LayoutChanged += () => dockControl.Layout = restarted.Layout;
+                Update(window);
+                Assert.Equal("Hidden", restarted.Selected);
+                Assert.False(panels.GetPanels().Single(panel => panel.ID == "typed_viewer").Open);
+                restarted.Reset();
+                Update(window);
+                Assert.True(panels.GetPanels().Single(panel => panel.ID == "typed_viewer").Open);
+                restarted.Delete();
+                Update(window);
+                Assert.Equal("Original", restarted.Selected);
+                Assert.DoesNotContain("Hidden", restarted.Names);
+                Assert.Empty(restarted.Layout.Windows ?? Array.Empty<IDockWindow>());
+                context.DockLayoutPresets.Value = """{"Broken":{"Layout":"null","HiddenPanelLocations":"{}"}}""";
+                var invalid = new DockLayoutPresets(factory, settings, restarted.Layout);
+                Assert.Throws<System.Text.Json.JsonException>(() => invalid.Select("Broken"));
+                Assert.Same(restarted.Layout, invalid.Layout);
+                Assert.Contains(window.GetVisualDescendants().OfType<TextBlock>(),
+                    text => text.Text == "Viewer content" && text.IsEffectivelyVisible);
+            }
+            finally
+            {
+                window.Close();
+            }
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task NamedLayoutsAndSessionAreWrittenToUserSettings()
+    {
+        using var session = HeadlessUnitTestSession.StartNew(typeof(TestAppBuilder));
+        await session.Dispatch(() =>
+        {
+            var assembly = typeof(TypeDInit).Assembly;
+            var hooks = (IHookModel)Activator.CreateInstance(assembly.GetType("TypeD.Models.HookModel", true));
+            var panels = (IPanelModel)Activator.CreateInstance(assembly.GetType("TypeD.Models.PanelModel", true));
+            var panelResources = new TestResources(hooks, panels);
+            panels.Init(panelResources);
+            var settings = (ISettingModel)Activator.CreateInstance(assembly.GetType("TypeD.Models.SettingModel", true));
+            var settingResources = new SettingResources(hooks, settings);
+            settings.Init(settingResources);
+
+            var projectName = "LayoutPresetsTest-" + Guid.NewGuid().ToString("N");
+            var constructor = typeof(Project).GetConstructors(BindingFlags.Instance | BindingFlags.NonPublic).Single();
+            var dto = System.Text.Json.JsonSerializer.Deserialize(
+                $$"""{"ProjectName":"{{projectName}}"}""", constructor.GetParameters()[1].ParameterType);
+            var project = (Project)constructor.Invoke(new[] { Path.Combine(Path.GetTempPath(), projectName), dto });
+            var userFolder = settings.GetPath(project, SettingLevel.User);
+            try
+            {
+                settings.InitContext<MainWindowSettingContext>(project);
+                var factory = new TypeDockFactory(panelResources);
+                panels.AttachPanel("viewer", "Viewer", new TextBlock(), Alignment.Unset);
+                panels.AttachPanel("graph", "Graph", new TextBlock(), Alignment.Unset);
+                var layout = factory.InitializeLayout(factory.CreateLayout());
+                var toolbarPanel = new TypeD.View.ToolbarPanel();
+                toolbarPanel.Children.Add(new Border { Tag = "First" });
+                toolbarPanel.Children.Add(new Border { Tag = "Second" });
+                var toolbar = new ToolbarLayout(toolbarPanel, settings);
+                toolbar.Initialize();
+                toolbar.Apply(new ToolbarLayout.State
+                {
+                    Order = "Second;First",
+                    Rows = new Dictionary<string, int> { ["First"] = 1 },
+                    HiddenGroups = new[] { "Second" }
+                });
+                var presets = new DockLayoutPresets(factory, settings, layout, toolbar);
+                presets.Create("My layout");
+                toolbar.Apply(new ToolbarLayout.State());
+                panels.ClosePanel("viewer");
+                var context = settings.GetContext<MainWindowSettingContext>(SettingLevel.User);
+                context.DockLayout.Value = new AvaloniaDockSerializer().Serialize(layout);
+                context.DockPanelLocations.Value = factory.HiddenPanelLocations;
+                settings.SetContext(context);
+
+                var contexts = (Dictionary<SettingLevel, List<SettingContext>>)settings.GetType()
+                    .GetProperty("Contexts", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(settings);
+                var save = new SettingSaveContext();
+                save.Init(settingResources);
+                save.Settings.Add(contexts[SettingLevel.User].Single());
+                save.SaveAction(project).GetAwaiter().GetResult();
+                settings.InitContext<MainWindowSettingContext>(project);
+                var reloaded = settings.GetContext<MainWindowSettingContext>(SettingLevel.User);
+                Assert.Equal("My layout", reloaded.SelectedDockLayout.Value);
+                Assert.Contains("My layout", reloaded.DockLayoutPresets.Value);
+                Assert.Contains("viewer", reloaded.DockPanelLocations.Value);
+                var sessionLayout = new AvaloniaDockSerializer().Deserialize<IRootDock>(reloaded.DockLayout.Value);
+                Assert.Contains(sessionLayout.HiddenDockables, dockable => dockable.Id == "viewer");
+                Assert.Equal(string.Empty, reloaded.ToolbarGroupOrder.Value);
+                Assert.Equal("[]", reloaded.HiddenToolbarGroups.Value);
+                var restartedToolbar = new ToolbarLayout(toolbarPanel, settings);
+                restartedToolbar.Initialize();
+                var restartedPresets = new DockLayoutPresets(factory, settings, layout, restartedToolbar);
+                restartedPresets.Select("My layout");
+                Assert.Equal(new[] { "Second", "First" }, toolbarPanel.Children.Select(child => (string)child.Tag));
+                Assert.False(toolbarPanel.Children[0].IsVisible);
+                Assert.Contains("\"First\":1", settings.GetContext<MainWindowSettingContext>(SettingLevel.User).ToolbarGroupRows.Value);
+            }
+            finally
+            {
+                if (Directory.Exists(userFolder))
+                    Directory.Delete(userFolder, true);
+            }
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task LayoutPresetsRestoreToolbarOrderRowsAndVisibility()
+    {
+        using var session = HeadlessUnitTestSession.StartNew(typeof(TestAppBuilder));
+        await session.Dispatch(() =>
+        {
+            var assembly = typeof(TypeDInit).Assembly;
+            var hooks = (IHookModel)Activator.CreateInstance(assembly.GetType("TypeD.Models.HookModel", true));
+            var panels = (IPanelModel)Activator.CreateInstance(assembly.GetType("TypeD.Models.PanelModel", true));
+            var resources = new TestResources(hooks, panels);
+            panels.Init(resources);
+            panels.AttachPanel("viewer", "Viewer", new TextBlock(), Alignment.Unset);
+            var context = new MainWindowSettingContext();
+            var settings = DispatchProxy.Create<ISettingModel, ComponentBrowserTests.CallbackProxy>();
+            ((ComponentBrowserTests.CallbackProxy)(object)settings).Callback = (method, _) =>
+                method.Name == nameof(ISettingModel.GetContext) ? context : null;
+            var factory = new TypeDockFactory(resources);
+            var layout = factory.InitializeLayout(factory.CreateLayout());
+            var dockControl = new DockControl { InitializeFactory = true, InitializeLayout = true, Factory = factory, Layout = layout };
+            var panel = new TypeD.View.ToolbarPanel();
+            var toolbarLayout = new ToolbarLayout(panel, settings);
+            var presets = new DockLayoutPresets(factory, settings, layout, toolbarLayout);
+            presets.LayoutChanged += () => dockControl.Layout = presets.Layout;
+            var window = new Window { Width = 900, Height = 600 };
+            var layouting = new LayoutingToolbar(presets, window);
+            var combo = layouting.Children.OfType<ComboBox>().Single();
+            var first = new Border { Tag = "First", Width = 60, Height = 24 };
+            var second = new Border { Tag = "Second", Width = 60, Height = 24 };
+            var layoutGroup = new Border { Tag = "Layouting", Child = layouting };
+            panel.Children.Add(first);
+            panel.Children.Add(second);
+            panel.Children.Add(layoutGroup);
+            toolbarLayout.Initialize();
+            DockPanel.SetDock(panel, Avalonia.Controls.Dock.Top);
+            window.Content = new DockPanel { Children = { panel, dockControl } };
+            window.Show();
+            try
+            {
+                Update(window);
+                panel.MoveGroup(first, new Point(0, panel.Bounds.Height + 10));
+                toolbarLayout.ToggleVisibility(second);
+                Update(window);
+                presets.Create("Work");
+                Assert.Equal(new[] { "Second", "Layouting", "First" }, panel.Children.Select(child => (string)child.Tag));
+                Assert.True(first.Bounds.Y > layoutGroup.Bounds.Y);
+                Assert.False(second.IsVisible);
+
+                combo.SelectedItem = "Original";
+                Update(window);
+                Assert.Equal(new[] { "First", "Second", "Layouting" }, panel.Children.Select(child => (string)child.Tag));
+                Assert.True(second.IsVisible);
+                Assert.Equal("{}", context.ToolbarGroupRows.Value);
+
+                combo.SelectedItem = "Work";
+                Update(window);
+                Assert.Equal(new[] { "Second", "Layouting", "First" }, panel.Children.Select(child => (string)child.Tag));
+                Assert.False(second.IsVisible);
+                Assert.True(first.Bounds.Y > layoutGroup.Bounds.Y);
+
+                toolbarLayout.ToggleVisibility(second);
+                panel.MoveGroup(first, new Point(0, -10));
+                Update(window);
+                var sessionOrder = context.ToolbarGroupOrder.Value;
+                var sessionRows = context.ToolbarGroupRows.Value;
+                var restartedPanel = new TypeD.View.ToolbarPanel();
+                foreach (var name in new[] { "First", "Second", "Layouting" })
+                    restartedPanel.Children.Add(new Border { Tag = name });
+                var restartedToolbar = new ToolbarLayout(restartedPanel, settings);
+                restartedToolbar.Initialize();
+                Assert.Equal(sessionOrder.Split(';'), restartedPanel.Children.Select(child => (string)child.Tag));
+                Assert.All(restartedPanel.Children, child => Assert.True(child.IsVisible));
+                Assert.Equal(sessionRows, context.ToolbarGroupRows.Value);
+
+                presets.Reset();
+                Update(window);
+                Assert.False(second.IsVisible);
+                Assert.True(first.Bounds.Y > layoutGroup.Bounds.Y);
+                toolbarLayout.ToggleVisibility(second);
+                presets.Save();
+                toolbarLayout.ToggleVisibility(second);
+                presets.Reset();
+                Assert.True(second.IsVisible);
+
+                var json = System.Text.Json.Nodes.JsonNode.Parse(context.DockLayoutPresets.Value);
+                json["Work"].AsObject().Remove("Toolbar");
+                context.DockLayoutPresets.Value = json.ToJsonString();
+                var legacy = new DockLayoutPresets(factory, settings, presets.Layout, toolbarLayout);
+                legacy.LayoutChanged += () => dockControl.Layout = legacy.Layout;
+                legacy.Select("Original");
+                toolbarLayout.ToggleVisibility(second);
+                legacy.Select("Work");
+                Assert.False(second.IsVisible);
+
+                json["Work"]["Toolbar"] = System.Text.Json.Nodes.JsonNode.Parse("""{"Order":"","Rows":null,"HiddenGroups":[]}""");
+                context.DockLayoutPresets.Value = json.ToJsonString();
+                var invalid = new DockLayoutPresets(factory, settings, legacy.Layout, toolbarLayout);
+                var previousLayout = invalid.Layout;
+                Assert.Throws<System.Text.Json.JsonException>(() => invalid.Select("Work"));
+                Assert.Same(previousLayout, invalid.Layout);
+                Assert.False(second.IsVisible);
+            }
+            finally
+            {
+                window.Close();
+            }
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task CommandPaletteSavesAndLoadsChosenLayout()
+    {
+        using var session = HeadlessUnitTestSession.StartNew(typeof(TestAppBuilder));
+        await session.Dispatch(() =>
+        {
+            var assembly = typeof(TypeDInit).Assembly;
+            var hooks = (IHookModel)Activator.CreateInstance(assembly.GetType("TypeD.Models.HookModel", true));
+            var panels = (IPanelModel)Activator.CreateInstance(assembly.GetType("TypeD.Models.PanelModel", true));
+            var resources = new TestResources(hooks, panels);
+            panels.Init(resources);
+            var context = new MainWindowSettingContext();
+            var settings = DispatchProxy.Create<ISettingModel, ComponentBrowserTests.CallbackProxy>();
+            ((ComponentBrowserTests.CallbackProxy)(object)settings).Callback = (method, _) =>
+                method.Name == nameof(ISettingModel.GetContext) ? context : null;
+            var registry = (IEditorCommandRegistry)Activator.CreateInstance(assembly.GetType("TypeD.Models.EditorCommandRegistry", true));
+            registry.Init(new SettingResources(hooks, settings));
+            var factory = new TypeDockFactory(resources);
+            panels.AttachPanel("viewer", "Viewer", new TextBlock { Text = "Viewer" }, Alignment.Unset);
+            panels.AttachPanel("graph", "Graph", new TextBlock { Text = "Graph" }, Alignment.Unset);
+            var layout = factory.InitializeLayout(factory.CreateLayout());
+            var control = new DockControl { InitializeFactory = true, InitializeLayout = true, Factory = factory, Layout = layout };
+            var owner = new Window { Width = 900, Height = 600, Content = control };
+            var presets = new DockLayoutPresets(factory, settings, layout);
+            presets.LayoutChanged += () => control.Layout = presets.Layout;
+            var registrations = LayoutCommands.Register(registry, presets, owner).ToArray();
+            owner.Show();
+            try
+            {
+                Update(owner);
+                var initialPalette = new CommandPaletteWindow(registry, hooks);
+                Assert.DoesNotContain(initialPalette.FilteredCommands, command => command.Id == "layout.save");
+                Assert.Contains(initialPalette.FilteredCommands, command => command.Id == "layout.load");
+                Assert.False(registry.Execute("layout.save"));
+
+                presets.Create("Work");
+                panels.ClosePanel("viewer");
+                var savePalette = new CommandPaletteWindow(registry, hooks);
+                savePalette.Show(owner);
+                savePalette.FindControl<TextBox>("SearchBox").Text = "save layout";
+                Update(savePalette);
+                var saveCommand = Assert.Single(savePalette.GetVisualDescendants().OfType<Button>(),
+                    button => button.DataContext is EditorCommand command && command.Id == "layout.save");
+                saveCommand.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Update(owner);
+
+                panels.OpenPanel("viewer");
+                presets.Select("Original");
+                Update(owner);
+                var loadPalette = new CommandPaletteWindow(registry, hooks);
+                loadPalette.Show(owner);
+                loadPalette.FindControl<TextBox>("SearchBox").Text = "load layout";
+                Update(loadPalette);
+                var loadCommand = Assert.Single(loadPalette.GetVisualDescendants().OfType<Button>(),
+                    button => button.DataContext is EditorCommand command && command.Id == "layout.load");
+                loadCommand.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Update(owner);
+                var selector = Assert.Single(owner.OwnedWindows, window => window.Title == "Load layout" && window.IsVisible);
+                var list = Assert.Single(selector.GetVisualDescendants().OfType<ListBox>());
+                Assert.Equal(new[] { "Original", "Work" }, list.Items.Cast<string>());
+                list.SelectedItem = "Work";
+                list.Focus();
+                selector.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, "\r");
+                Update(owner);
+                Assert.False(selector.IsVisible);
+                Assert.Equal("Work", presets.Selected);
+                Assert.False(panels.GetPanels().Single(panel => panel.ID == "viewer").Open);
+
+                panels.OpenPanel("viewer");
+                Assert.True(registry.Execute("layout.load"));
+                Update(owner);
+                selector = Assert.Single(owner.OwnedWindows, window => window.Title == "Load layout" && window.IsVisible);
+                Assert.Single(selector.GetVisualDescendants().OfType<Button>(), button => button.Name == "Load")
+                    .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Update(owner);
+                Assert.False(panels.GetPanels().Single(panel => panel.ID == "viewer").Open);
+
+                Assert.True(registry.Execute("layout.load"));
+                Update(owner);
+                selector = Assert.Single(owner.OwnedWindows, window => window.Title == "Load layout" && window.IsVisible);
+                Assert.Single(selector.GetVisualDescendants().OfType<ListBox>()).SelectedItem = "Original";
+                Assert.Single(selector.GetVisualDescendants().OfType<Button>(), button => button.Name == "Cancel")
+                    .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Update(owner);
+                Assert.Equal("Work", presets.Selected);
+                Assert.False(panels.GetPanels().Single(panel => panel.ID == "viewer").Open);
+
+                Assert.True(registry.Execute("layout.load"));
+                Update(owner);
+                selector = Assert.Single(owner.OwnedWindows, window => window.Title == "Load layout" && window.IsVisible);
+                Assert.Single(selector.GetVisualDescendants().OfType<ListBox>()).SelectedItem = "Original";
+                Assert.Single(selector.GetVisualDescendants().OfType<Button>(), button => button.Name == "Load")
+                    .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Update(owner);
+                Assert.Equal("Original", presets.Selected);
+                Assert.True(panels.GetPanels().Single(panel => panel.ID == "viewer").Open);
+                Assert.False(registry.Execute("layout.save"));
+            }
+            finally
+            {
+                foreach (var registration in registrations)
+                    registration.Dispose();
+                owner.Close();
+            }
+            Assert.DoesNotContain(registry.Commands, command => command.Id is "layout.save" or "layout.load");
         }, CancellationToken.None);
     }
 
@@ -576,6 +996,18 @@ public class DockAutoHideTests
     {
         public void Init(IResourceModel resources) { }
         public T Get<T>() where T : class => typeof(T) == typeof(IHookModel) ? (T)hooks : typeof(T) == typeof(IPanelModel) ? (T)panels : null;
+        public T Get<T>(string key) where T : class => throw new NotImplementedException();
+        public void Add(List<object> values) => throw new NotImplementedException();
+        public void Add(object value) => throw new NotImplementedException();
+        public void Add(string key, object value) => throw new NotImplementedException();
+        public void Add(List<Tuple<string, object>> values) => throw new NotImplementedException();
+        public void Remove(string key) => throw new NotImplementedException();
+    }
+
+    private sealed class SettingResources(IHookModel hooks, ISettingModel settings) : IResourceModel
+    {
+        public void Init(IResourceModel resources) { }
+        public T Get<T>() where T : class => hooks as T ?? settings as T;
         public T Get<T>(string key) where T : class => throw new NotImplementedException();
         public void Add(List<object> values) => throw new NotImplementedException();
         public void Add(object value) => throw new NotImplementedException();
