@@ -457,6 +457,12 @@ namespace TypeDitor.ViewModel
             PanelModel.AttachPanel("typed_output", "Output", new OutputPanel(), Alignment.Bottom);
             PanelModel.AttachPanel("typed_componentbrowser", "Component Browser", new ComponentBrowserPanel(LoadedProject), Alignment.Left);
             var dockLayoutSetting = SettingModel.GetContext<MainWindowSettingContext>(SettingLevel.User);
+            DockFactory.HiddenPanelLocations = dockLayoutSetting.DockPanelLocations.Value;
+            DockFactory.HiddenPanelLocationsChanged += () =>
+            {
+                dockLayoutSetting.DockPanelLocations.Value = DockFactory.HiddenPanelLocations;
+                SettingModel.SetContext(dockLayoutSetting);
+            };
             var savedDockLayout = dockLayoutSetting.DockLayout.Value;
             IRootDock layout;
             if (string.IsNullOrWhiteSpace(savedDockLayout))

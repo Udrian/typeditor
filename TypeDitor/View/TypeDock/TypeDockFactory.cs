@@ -5,7 +5,9 @@ using Dock.Model.Core;
 using System;
 using System.Collections.Generic;
 using System.Collections.Specialized;
+using System.Diagnostics;
 using System.Linq;
+using System.Text.Json;
 using TypeD.Models.Data.Hooks;
 using TypeD.Models.Interfaces;
 
@@ -19,13 +21,52 @@ namespace TypeDitor.View.TypeDock
 
         private const string CenterDockId = "typed_main_center";
         private readonly Dictionary<string, Tool> _tools = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, HiddenPanelLocation> _hiddenPanelLocations = new(StringComparer.Ordinal);
         private IRootDock _layout;
 
-        public TypeDockFactory(IResourceModel resourceModel) : base()
+        private sealed class HiddenPanelLocation
+        {
+            public string DockId { get; set; }
+            public int Index { get; set; }
+        }
+
+        public string HiddenPanelLocations
+        {
+            get => JsonSerializer.Serialize(_hiddenPanelLocations);
+            set
+            {
+                _hiddenPanelLocations.Clear();
+                if (string.IsNullOrWhiteSpace(value))
+                    return;
+
+                try
+                {
+                    var locations = JsonSerializer.Deserialize<Dictionary<string, HiddenPanelLocation>>(value);
+                    if (locations != null)
+                    {
+                        foreach (var location in locations)
+                            _hiddenPanelLocations[location.Key] = location.Value;
+                    }
+                }
+                catch (JsonException exception)
+                {
+                    Trace.TraceError($"Could not restore hidden panel locations: {exception}");
+                }
+            }
+        }
+
+        public event Action HiddenPanelLocationsChanged;
+
+        public TypeDockFactory(IResourceModel resourceModel) : this(resourceModel, "{}")
+        {
+        }
+
+        public TypeDockFactory(IResourceModel resourceModel, string hiddenPanelLocations) : base()
         {
             ResourceModel = resourceModel;
             PanelModel = ResourceModel.Get<IPanelModel>();
             HookModel = ResourceModel.Get<IHookModel>();
+            HiddenPanelLocations = hiddenPanelLocations;
 
             HookModel.AddHook<PanelStatusChangedHook>(OnPanelStatusChanged);
             HookModel.AddHook<PanelRevealRequestedHook>(OnPanelRevealRequested);
@@ -35,13 +76,9 @@ namespace TypeDitor.View.TypeDock
         private void OnPanelRevealRequested(PanelRevealRequestedHook hook)
         {
             var tool = hook.Panel == null ? null : FindTool(hook.Panel.ID);
-            if (tool != null && IsDockablePinned(tool))
-                PreviewPinnedDockable(tool);
-            else if (tool != null && FindRoot(tool)?.Window != null)
-            {
-                SetActiveDockable(tool);
-                ActivateWindow(tool);
-            }
+            if (tool != null && _layout?.HiddenDockables?.Contains(tool) == true)
+                RestorePanel(tool);
+            ActivatePanelTool(tool);
         }
 
         private void OnDockableClosed(object sender, Dock.Model.Core.Events.DockableClosedEventArgs args)
@@ -64,14 +101,94 @@ namespace TypeDitor.View.TypeDock
                 if (tool == null)
                 {
                     AddPanel(hook.Panel);
+                    tool = FindTool(hook.Panel.ID);
+                }
+                else if (hook.Status == PanelStatusChangedHook.PanelStatus.Opened
+                    && _layout?.HiddenDockables?.Contains(tool) == true)
+                    RestorePanel(tool);
+
+                if (hook.Status == PanelStatusChangedHook.PanelStatus.Opened)
+                    ActivatePanelTool(tool);
+            }
+            else if (hook.Status == PanelStatusChangedHook.PanelStatus.Closed)
+            {
+                HidePanel(hook.Panel.ID);
+            }
+            else if (hook.Status == PanelStatusChangedHook.PanelStatus.Detached)
+            {
+                RemovePanel(hook.Panel.ID);
+            }
+        }
+
+        private void ActivatePanelTool(Tool tool)
+        {
+            if (tool == null || tool.Owner is not IDock)
+                return;
+
+            if (IsDockablePinned(tool))
+            {
+                PreviewPinnedDockable(tool);
+                return;
+            }
+
+            SetActiveDockable(tool);
+            if (FindRoot(tool)?.Window != null)
+                ActivateWindow(tool);
+        }
+
+        private void HidePanel(string panelId)
+        {
+            var tool = FindTool(panelId);
+            if (tool?.Owner is not IDock owner || _layout?.HiddenDockables?.Contains(tool) == true)
+                return;
+
+            var index = owner.VisibleDockables?.IndexOf(tool) ?? -1;
+            if (index >= 0)
+            {
+                _hiddenPanelLocations[panelId] = new HiddenPanelLocation { DockId = owner.Id, Index = index };
+                HiddenPanelLocationsChanged?.Invoke();
+            }
+            var floatingRoot = FindRoot(owner, _ => true) is IRootDock { Window: not null };
+            HideDockable(tool);
+            if (floatingRoot)
+                CollapseDock(owner);
+        }
+
+        private void RestorePanel(Tool tool)
+        {
+            RestoreDockable(tool);
+            _hiddenPanelLocations.TryGetValue(tool.Id, out var location);
+            var owner = location == null
+                ? null
+                : EnumerateDockables(_layout).OfType<IDock>().FirstOrDefault(dock => dock.Id == location.DockId);
+
+            if (owner == null)
+            {
+                var panel = PanelModel.GetPanels().FirstOrDefault(panel => panel.ID == tool.Id);
+                if (panel != null)
+                    owner = FindToolDock(panel.DefaultDockPosition) ?? CreateToolDockAtDefaultPosition(panel.DefaultDockPosition);
+            }
+
+            if (owner != null)
+            {
+                var visibleDockables = owner.VisibleDockables;
+                var currentIndex = visibleDockables?.IndexOf(tool) ?? -1;
+                if (currentIndex < 0)
+                {
+                    if (tool.Owner is IDock currentOwner && currentOwner.VisibleDockables?.Contains(tool) == true)
+                        RemoveDockable(tool, collapse: false);
+                    var targetIndex = visibleDockables?.Count ?? 0;
+                    targetIndex = Math.Clamp(location?.Index ?? targetIndex, 0, targetIndex);
+                    InsertDockable(owner, tool, targetIndex);
+                }
+                else if (location != null && currentIndex != location.Index && location.Index < visibleDockables.Count)
+                {
+                    MoveDockable(owner, tool, visibleDockables[location.Index]);
                 }
             }
-            else if (hook.Status == PanelStatusChangedHook.PanelStatus.Closed || hook.Status == PanelStatusChangedHook.PanelStatus.Detached)
-            {
-                var tool = FindTool(hook.Panel.ID);
-                if (tool != null)
-                    RemovePanel(hook.Panel.ID);
-            }
+
+            if (_hiddenPanelLocations.Remove(tool.Id))
+                HiddenPanelLocationsChanged?.Invoke();
         }
 
         public void AddPanel(TypeD.View.Panel panel)
@@ -80,8 +197,21 @@ namespace TypeDitor.View.TypeDock
             if (_layout == null)
                 return;
 
-            var targetDock = FindToolDock(panel.DefaultDockPosition) ?? CreateToolDockAtDefaultPosition(panel.DefaultDockPosition);
+            _hiddenPanelLocations.TryGetValue(panel.ID, out var savedLocation);
+            var targetDock = savedLocation == null
+                ? null
+                : EnumerateDockables(_layout).OfType<IDock>().FirstOrDefault(dock => dock.Id == savedLocation.DockId);
+            targetDock ??= FindToolDock(panel.DefaultDockPosition) ?? CreateToolDockAtDefaultPosition(panel.DefaultDockPosition);
             AddDockable(targetDock, tool);
+            if (savedLocation != null)
+            {
+                var visibleDockables = targetDock.VisibleDockables;
+                var currentIndex = visibleDockables.IndexOf(tool);
+                if (savedLocation.Index >= 0 && savedLocation.Index < currentIndex)
+                    MoveDockable(targetDock, tool, visibleDockables[savedLocation.Index]);
+                if (_hiddenPanelLocations.Remove(panel.ID))
+                    HiddenPanelLocationsChanged?.Invoke();
+            }
             PanelModel.SetPanelStatusWithoutNotify(panel.ID, true);
         }
 
@@ -92,6 +222,8 @@ namespace TypeDitor.View.TypeDock
                 RemoveDockable(tool, collapse: true);
 
             _tools.Remove(panelId);
+            if (_hiddenPanelLocations.Remove(panelId))
+                HiddenPanelLocationsChanged?.Invoke();
         }
 
         public void InitializeLayout(IRootDock layout)
@@ -189,10 +321,7 @@ namespace TypeDitor.View.TypeDock
                 .Where(panel => panel.DefaultDockPosition == Alignment.Right)
                 .Select(panel => _tools[panel.ID])
                 .ToList();
-            var centerTools = panels
-                .Where(panel => panel.DefaultDockPosition == Alignment.Unset)
-                .Select(panel => _tools[panel.ID])
-                .ToList();
+            var centerTools = GetDefaultCenterTools(panels);
 
             var centerDock = CreateToolDock(CenterDockId, Alignment.Unset, centerTools);
             IDock centerArea = centerDock;
@@ -302,10 +431,7 @@ namespace TypeDitor.View.TypeDock
                 .Where(panel => panel.ID == "typed_property_editor")
                 .Select(panel => _tools[panel.ID])
                 .ToList();
-            var centerTools = panels
-                .Where(panel => panel.DefaultDockPosition == Alignment.Unset)
-                .Select(panel => _tools[panel.ID])
-                .ToList();
+            var centerTools = GetDefaultCenterTools(panels);
             var bottomDock = CreateToolDock("typed_main_bottom", Alignment.Bottom,
                 bottomPanels.Select(panel => _tools[panel.ID]).ToList());
             var leftExplorerDock = CreateToolDock("typed_main_left", Alignment.Left, explorerTools);
@@ -376,6 +502,15 @@ namespace TypeDitor.View.TypeDock
                 VisibleDockables = CreateList<IDockable>(tools.Cast<IDockable>().ToArray()),
                 ActiveDockable = tools.FirstOrDefault(),
             };
+        }
+
+        private List<Tool> GetDefaultCenterTools(IEnumerable<TypeD.View.Panel> panels)
+        {
+            return panels
+                .Where(panel => panel.DefaultDockPosition == Alignment.Unset)
+                .OrderBy(panel => panel.ID == "typed_viewer" ? 0 : panel.ID == "typed_graph" ? 1 : 2)
+                .Select(panel => _tools[panel.ID])
+                .ToList();
         }
 
         private Tool CreatePanelTool(TypeD.View.Panel panel)
