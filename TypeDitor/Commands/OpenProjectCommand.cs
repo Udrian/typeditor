@@ -56,7 +56,13 @@ namespace TypeDitor.Commands
                 }
             }
 
-            OpenProjectProgressDialog progressDialog = null;
+            if (!string.IsNullOrEmpty(path))
+                await OpenAsync(path);
+        }
+
+        internal async Task OpenAsync(string path, OpenProjectProgressDialog startupProgress = null)
+        {
+            OpenProjectProgressDialog progressDialog = startupProgress;
             var logLines = new ConcurrentQueue<string>();
             var currentStep = "Starting";
             Project partiallyLoadedProject = null;
@@ -66,6 +72,8 @@ namespace TypeDitor.Commands
             {
                 try
                 {
+                    if (startupProgress != null && !File.Exists(path))
+                        throw new FileNotFoundException("The project file was not found.", path);
                     LogModel.AttachLogOutput(LogName, line => logLines.Enqueue($"[{DateTime.Now:HH:mm:ss}] {line}"));
                     AutosaveManager.RecoverySnapshot recovery = null;
                     TypeD.Models.Data.Project recoveryProject = null;
@@ -104,10 +112,10 @@ namespace TypeDitor.Commands
 
                     // Switch to the theme of the project before showing its progress
                     ThemeManager.ApplyProject(Path.GetDirectoryName(path), Path.GetFileNameWithoutExtension(path));
-                    progressDialog = new OpenProjectProgressDialog(path);
+                    progressDialog ??= new OpenProjectProgressDialog(path);
                     await progressDialog.ShowAndWaitForFirstFrameAsync();
                     var loadedProject = await ProjectProvider.Load(path, (progress) => {
-                        if (progress >= 100)
+                        if (progress >= 100 && startupProgress == null)
                         {
                             Dispatcher.UIThread.Post(progressDialog.Close);
                         }
@@ -124,9 +132,19 @@ namespace TypeDitor.Commands
                         OpenMainWindow(loadedProject);
                         await ProjectModel.Build(loadedProject);
                     }
+                    else if (startupProgress != null)
+                    {
+                        throw new InvalidOperationException("The project could not be loaded.");
+                    }
                 }
                 catch (Exception e)
                 {
+                    if (startupProgress != null && ReferenceEquals(ViewModelBase.MainWindow, startupProgress))
+                    {
+                        var projectWindow = new TypeDitor.View.ProjectWindow();
+                        ViewModelBase.MainWindow = projectWindow;
+                        projectWindow.Show();
+                    }
                     progressDialog?.Close();
                     ThemeManager.ApplyGlobal();
                     var details = new StringBuilder();

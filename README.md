@@ -103,7 +103,88 @@ rename, type change, or access change manually. Removing a property lists
 possible source references for manual repair. Edit and removal support undo
 and redo.
 
+## Local automation
+
+Set `TYPEDITOR_AUTOMATION_TOKEN` to a secret random value of at least 32 UTF-8
+bytes, then launch `TypeDitor.exe --automation-port 3210` (optionally with
+`--project`). The server is opt-in and listens only on IPv4 localhost. Anyone
+with the token can operate the editor, so keep it private. The environment
+variable is removed from the editor process before child processes are started.
+
+Open a TCP connection for each request and send one UTF-8 JSON object followed
+by a newline. Every request needs `token` and `command`; the server responds
+with one newline-terminated object containing `ok` and either `result` or
+`error`, then closes the connection. Requests are limited to 65536 bytes.
+For example:
+
+```json
+{"token":"YOUR_SECRET_TOKEN","command":"screenshot"}
+{"token":"YOUR_SECRET_TOKEN","command":"mouse.click","x":100,"y":50,"button":"left"}
+{"token":"YOUR_SECRET_TOKEN","command":"key.press","key":"S","modifiers":["ctrl"]}
+{"token":"YOUR_SECRET_TOKEN","command":"text.input","text":"Hello"}
+{"token":"YOUR_SECRET_TOKEN","command":"command.execute","id":"edit.undo","payload":{}}
+{"token":"YOUR_SECRET_TOKEN","command":"command.execute","id":"viewer.set-camera","payload":{"x":100,"y":50,"zoom":2}}
+```
+
+Actions target the active editor window, including a dialog when it is active.
+When the editor is in the background, they target its most recently opened
+visible, enabled window instead; OS focus is not required.
+Visible modal dialogs take priority over their owner, even if the OS still
+reports the owner as active.
+Mouse clicks wait for rendered press and release frames before replying, allowing
+consecutive clicks to be observed separately by the embedded game.
+The screenshot result contains base64 PNG `image`, pixel `width` and `height`,
+display `scale`, and `warnings`. Coordinates are logical client-area pixels;
+divide screenshot pixel coordinates by `scale` before clicking. Buttons are
+`left` (default), `right`, or `middle`; modifiers are `ctrl`, `shift`, `alt`,
+and `meta`. Keys use Avalonia `Key` names; use `text.input` to enter text.
+Input is delivered through Avalonia rather than the operating system, so it
+does not control other applications or native window decorations. Screenshots
+use Avalonia visual rendering and include supported viewer OpenGL frames.
+Unsupported OpenGL controls or failed captures return an error rather than an
+incomplete image. Native decorations and separate popup surfaces are not captured.
+
+### Executing editor commands
+
+`command.execute` takes a registered editor command `id` and a required JSON
+object `payload`. It runs on the UI thread through the editor command registry
+and responds after synchronous execution with
+`{"ok":true,"result":{"id":"edit.undo","executed":true}}`.
+Unknown commands, unsupported commands, invalid payloads, and commands whose
+execution conditions are not met return `ok:false` with an `error`. Commands
+require the target to be the main editor window, not a dialog or floating window.
+
+Initially supported commands:
+
+- `edit.undo` and `edit.redo`: empty payload `{}`, using the existing history.
+- `viewer.set-camera`: required finite numbers `x`, `y` (world coordinates at
+  the top-left) and `zoom` (0.05 to 32). Requires an active viewer camera.
+
+Payload field names are case-sensitive; unexpected or duplicate fields are
+rejected. Other existing commands are not exposed automatically.
+
+To expose a synchronous command from a module, register it with
+`IEditorCommandRegistry.RegisterJson`, providing its normal execute delegate,
+a JSON validator/parser returning its typed parameter, and its normal
+`canExecute` predicate. UI, shortcut, and JSON invocation share the execute
+delegate. Invalid payloads must throw before modifying editor state.
+`EditorCommand.SupportsJson` identifies opted-in commands. Dispose the returned
+registration on unload, as for other commands. Dialog-based and `async void`
+commands need an awaited execution contract before they can be exposed.
+
 ## Project window
+
+Launch `TypeDitor.exe --project "C:\path\to\project.typeo"` to open a project
+directly. Relative paths are resolved from the launching working directory.
+If the project cannot be opened, the project window remains available.
+
+Launch `TypeDitor.exe --new-project "C:\path\to\MyGame"` to create and open a
+project in a new or empty directory. With no module options, the latest release
+of TypeOCore is installed. To choose modules, repeat `--module`, for example
+`--module Udrian@TypeOCore --module Udrian@TypeOTK-1.2.3`. Omitting a version
+selects the latest release; dependencies may raise selected versions as in the
+project dialog. `--project` and `--new-project` cannot be combined. If creation
+fails, the project window opens and partially created files may remain.
 
 The Project Window scans configured folders recursively for TypeO executable
 projects and lists those with a matching `.typeo` project file. Configure the

@@ -129,8 +129,13 @@ namespace TypeDitor.View.Dialogs.Project
                 // The first callback runs before the first frame is composed, the second after it has been presented
                 RequestAnimationFrame(_ => RequestAnimationFrame(_ => rendered.TrySetResult()));
             }
-            Opened += OnOpened;
-            Show();
+            if (IsVisible)
+                OnOpened(this, EventArgs.Empty);
+            else
+            {
+                Opened += OnOpened;
+                Show();
+            }
             // Never block loading if the platform doesn't deliver frame callbacks
             await Task.WhenAny(rendered.Task, Task.Delay(TimeSpan.FromSeconds(1)));
         }

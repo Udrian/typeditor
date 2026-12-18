@@ -357,22 +357,9 @@ namespace TypeDitor.ViewModel
                 "Ctrl+S",
                 _ => SaveProjectCommand.Execute(LoadedProject),
                 _ => SaveProjectCommand.CanExecute(LoadedProject)));
-            CommandRegistrations.Add(EditorCommandRegistry.Register(
-                "edit.undo",
-                "Undo",
-                "Undo the latest reversible command.",
-                "global",
-                "Ctrl+Z",
-                _ => CommandHistoryModel.Undo(),
-                _ => CommandHistoryModel.CanUndo));
-            CommandRegistrations.Add(EditorCommandRegistry.Register(
-                "edit.redo",
-                "Redo",
-                "Redo the next command in history.",
-                "global",
-                "Ctrl+Shift+Z",
-                _ => CommandHistoryModel.Redo(),
-                _ => CommandHistoryModel.CanRedo));
+            CommandRegistrations.AddRange(EditorCommandPayloads.RegisterHistory(EditorCommandRegistry, CommandHistoryModel));
+            CommandRegistrations.Add(EditorCommandPayloads.RegisterCamera(
+                EditorCommandRegistry, ResourceModel.Get<IViewerCameraModel>()));
             CommandRegistrations.Add(EditorCommandRegistry.Register(
                 "project.build",
                 "Build project",
