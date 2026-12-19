@@ -117,7 +117,7 @@ namespace TypeDitor.View.TypeDock
                     ?? throw new JsonException($"The '{name}' dock layout is empty.");
             if (!_factory.IsLayoutValid(next))
                 throw new JsonException($"The '{name}' dock layout does not contain a panel dock.");
-            var toolbar = snapshot == null ? new ToolbarLayout.State() : snapshot.Toolbar;
+            var toolbar = snapshot == null ? ToolbarLayout.CreateDefaultState() : snapshot.Toolbar;
             if (toolbar != null)
                 ToolbarLayout.Validate(toolbar);
 

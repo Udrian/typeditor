@@ -80,9 +80,16 @@ Run the auto-hide regression tests with
 
 ## Toolbar layout
 
-Drag a toolbar group's grip to reorder it or move it to another row. Drop above
-or below the toolbar to create a row. Groups also wrap when the window is too
-narrow. Row positions and group visibility are saved per project and user.
+Drag a toolbar group's grip to reorder it or move it to another row. Drop it on
+the upper or lower half of a panel to attach it to that panel's top or bottom.
+The group follows its panel, including into floating windows, and is shown only
+when that panel is active. Drop it on the main toolbar to return it, or use
+**View > Toolbar** to choose a destination or change visibility. Drop above or
+below a toolbar to create a row. Groups wrap when there is not enough room.
+Positions and visibility are saved per project and user and in layout presets.
+By default, the Graph toolbar group is attached to the bottom of the Graph panel.
+Existing saved toolbar locations are preserved; select **Original** to restore
+the default arrangement.
 
 ## Custom properties
 

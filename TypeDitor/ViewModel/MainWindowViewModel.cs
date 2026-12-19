@@ -457,6 +457,9 @@ namespace TypeDitor.ViewModel
             PanelModel.AttachPanel("typed_componentexplorer", "Component Explorer", new ComponentExplorerPanel(LoadedProject), Alignment.Left);
             PanelModel.AttachPanel("typed_output", "Output", new OutputPanel(), Alignment.Bottom);
             PanelModel.AttachPanel("typed_componentbrowser", "Component Browser", new ComponentBrowserPanel(LoadedProject), Alignment.Left);
+            ToolbarLayout = new ToolbarLayout(mainWindow.ToolbarPanel, SettingModel);
+            DockFactory.PanelContentFactory = ToolbarLayout.PanelContent;
+            DockFactory.PanelContentRemoved = ToolbarLayout.RemovePanel;
             var dockLayoutSetting = SettingModel.GetContext<MainWindowSettingContext>(SettingLevel.User);
             DockFactory.HiddenPanelLocations = dockLayoutSetting.DockPanelLocations.Value;
             DockFactory.HiddenPanelLocationsChanged += () =>
@@ -487,7 +490,6 @@ namespace TypeDitor.ViewModel
             }
 
             Layout = DockFactory.InitializeLayout(layout);
-            ToolbarLayout = new ToolbarLayout(mainWindow.ToolbarPanel, SettingModel);
             LayoutPresets = new DockLayoutPresets(DockFactory, SettingModel, Layout, ToolbarLayout);
             LayoutPresets.LayoutChanged += () => Layout = LayoutPresets.Layout;
             CommandRegistrations.AddRange(LayoutCommands.Register(EditorCommandRegistry, LayoutPresets, mainWindow));
@@ -573,22 +575,36 @@ namespace TypeDitor.ViewModel
             }
         }
 
-        public void RefreshToolbarMenu(MenuItem menu, Panel toolbar)
+        public void RefreshToolbarMenu(MenuItem menu)
         {
             menu.Items.Clear();
-            foreach (var group in toolbar.Children)
+            foreach (var group in ToolbarLayout.Groups)
             {
                 var name = (string)group.Tag;
-                var item = new MenuItem
+                var item = new MenuItem { Header = name };
+                var visibility = new MenuItem
                 {
-                    Header = name,
+                    Header = "Visible",
                     ToggleType = MenuItemToggleType.CheckBox,
                     IsChecked = group.IsVisible
                 };
-                item.Click += (_, _) =>
+                visibility.Click += (_, _) => ToolbarLayout.ToggleVisibility(group);
+                item.Items.Add(visibility);
+                item.Items.Add(new Separator());
+                var main = new MenuItem { Header = "Main toolbar" };
+                main.Click += (_, _) => ToolbarLayout.MoveTo(group, null, false);
+                item.Items.Add(main);
+                foreach (var panel in PanelModel.GetPanels())
                 {
-                    ToolbarLayout.ToggleVisibility(group);
-                };
+                    var destination = new MenuItem { Header = panel.Title };
+                    var top = new MenuItem { Header = "Top" };
+                    var bottom = new MenuItem { Header = "Bottom" };
+                    top.Click += (_, _) => ToolbarLayout.MoveTo(group, panel.ID, false);
+                    bottom.Click += (_, _) => ToolbarLayout.MoveTo(group, panel.ID, true);
+                    destination.Items.Add(top);
+                    destination.Items.Add(bottom);
+                    item.Items.Add(destination);
+                }
                 menu.Items.Add(item);
             }
         }

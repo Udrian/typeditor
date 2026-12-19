@@ -57,6 +57,8 @@ namespace TypeDitor.View.TypeDock
         }
 
         public event Action HiddenPanelLocationsChanged;
+        public Func<TypeD.View.Panel, Avalonia.Controls.Control> PanelContentFactory { get; set; }
+        public Action<string> PanelContentRemoved { get; set; }
 
         public TypeDockFactory(IResourceModel resourceModel) : this(resourceModel, "{}")
         {
@@ -225,6 +227,7 @@ namespace TypeDitor.View.TypeDock
                 RemoveDockable(tool, collapse: true);
 
             _tools.Remove(panelId);
+            PanelContentRemoved?.Invoke(panelId);
             if (_hiddenPanelLocations.Remove(panelId))
                 HiddenPanelLocationsChanged?.Invoke();
         }
@@ -273,7 +276,7 @@ namespace TypeDitor.View.TypeDock
                 if (existing != null)
                 {
                     PanelModel.SetPanelStatusWithoutNotify(panel.ID, existing.IsOpen || IsDockablePinned(existing));
-                    existing.Content = panel.PanelView;
+                    existing.Content = PanelContentFactory?.Invoke(panel) ?? panel.PanelView;
                     _tools[panel.ID] = existing;
                 }
                 else
@@ -543,7 +546,7 @@ namespace TypeDitor.View.TypeDock
             {
                 Id = panel.ID,
                 Title = panel.Title,
-                Content = panel.PanelView,
+                Content = PanelContentFactory?.Invoke(panel) ?? panel.PanelView,
             };
             _tools[panel.ID] = tool;
             return tool;

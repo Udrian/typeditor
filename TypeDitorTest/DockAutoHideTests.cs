@@ -963,6 +963,236 @@ public class DockAutoHideTests
         }, CancellationToken.None);
     }
 
+    [Fact]
+    public async Task GraphToolbarDefaultsToGraphBottomWithoutOverwritingSavedLocations()
+    {
+        using var session = HeadlessUnitTestSession.StartNew(typeof(TestAppBuilder));
+        await session.Dispatch(() =>
+        {
+            var assembly = typeof(TypeDInit).Assembly;
+            var hooks = (IHookModel)Activator.CreateInstance(assembly.GetType("TypeD.Models.HookModel", true));
+            var panels = (IPanelModel)Activator.CreateInstance(assembly.GetType("TypeD.Models.PanelModel", true));
+            var resources = new TestResources(hooks, panels);
+            panels.Init(resources);
+            panels.AttachPanel("typed_graph", "Graph", new TextBlock(), Alignment.Unset);
+            var context = new MainWindowSettingContext();
+            var settings = DispatchProxy.Create<ISettingModel, ComponentBrowserTests.CallbackProxy>();
+            ((ComponentBrowserTests.CallbackProxy)(object)settings).Callback = (method, _) =>
+                method.Name == nameof(ISettingModel.GetContext) ? context : null;
+            var main = new TypeD.View.ToolbarPanel();
+            var graph = new Border { Tag = "Graph" };
+            main.Children.Add(graph);
+            var toolbar = new ToolbarLayout(main, settings);
+            var factory = new TypeDockFactory(resources)
+            {
+                PanelContentFactory = toolbar.PanelContent,
+                PanelContentRemoved = toolbar.RemovePanel
+            };
+            var layout = factory.InitializeLayout(factory.CreateLayout());
+            var host = (Border)toolbar.PanelContent(panels.GetPanels().Single());
+            var bottom = ((DockPanel)host.Child).Children[1];
+            toolbar.Initialize();
+            Assert.Same(bottom, graph.Parent);
+
+            var presets = new DockLayoutPresets(factory, settings, layout, toolbar);
+            toolbar.MoveTo(graph, "typed_graph", false);
+            Assert.Same(((DockPanel)host.Child).Children[0], graph.Parent);
+            toolbar.Apply(toolbar.Capture(), persist: false);
+            Assert.Same(((DockPanel)host.Child).Children[0], graph.Parent);
+            toolbar.MoveTo(graph, null, false);
+            Assert.Same(main, graph.Parent);
+            Assert.Equal("{}", context.ToolbarGroupLocations.Value);
+            presets.Create("Main toolbar");
+
+            var restartedMain = new TypeD.View.ToolbarPanel();
+            var restartedGraph = new Border { Tag = "Graph" };
+            restartedMain.Children.Add(restartedGraph);
+            var restarted = new ToolbarLayout(restartedMain, settings);
+            restarted.Initialize();
+            Assert.Same(restartedMain, restartedGraph.Parent);
+
+            presets.Select("Original");
+            Assert.Same(bottom, graph.Parent);
+            presets.Select("Main toolbar");
+            Assert.Same(main, graph.Parent);
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ToolbarGroupsDockToIndividualPanelsAndRestoreWithPresets()
+    {
+        using var session = HeadlessUnitTestSession.StartNew(typeof(TestAppBuilder));
+        await session.Dispatch(() =>
+        {
+            var assembly = typeof(TypeDInit).Assembly;
+            var hooks = (IHookModel)Activator.CreateInstance(assembly.GetType("TypeD.Models.HookModel", true));
+            var panels = (IPanelModel)Activator.CreateInstance(assembly.GetType("TypeD.Models.PanelModel", true));
+            var resources = new TestResources(hooks, panels);
+            panels.Init(resources);
+            panels.AttachPanel("viewer", "Viewer", new TextBlock { Text = "Viewer" }, Alignment.Unset);
+            panels.AttachPanel("graph", "Graph", new TextBlock { Text = "Graph" }, Alignment.Unset);
+            var context = new MainWindowSettingContext();
+            var settings = DispatchProxy.Create<ISettingModel, ComponentBrowserTests.CallbackProxy>();
+            ((ComponentBrowserTests.CallbackProxy)(object)settings).Callback = (method, _) =>
+                method.Name == nameof(ISettingModel.GetContext) ? context : null;
+            var toolbarPanel = new TypeD.View.ToolbarPanel { MinHeight = 8 };
+            var toolbar = new ToolbarLayout(toolbarPanel, settings);
+            var factory = new TypeDockFactory(resources)
+            {
+                PanelContentFactory = toolbar.PanelContent,
+                PanelContentRemoved = toolbar.RemovePanel
+            };
+            var layout = factory.InitializeLayout(factory.CreateLayout());
+            var presets = new DockLayoutPresets(factory, settings, layout, toolbar);
+            var dockControl = new DockControl { InitializeFactory = true, InitializeLayout = true, Factory = factory, Layout = layout };
+            presets.LayoutChanged += () => dockControl.Layout = presets.Layout;
+
+            var definition = new TypeD.View.Toolbar();
+            definition.Add("First", new TypeD.View.ToolbarItem { CreateControl = () => new Border { Width = 60, Height = 24 } });
+            definition.Add("Second", new TypeD.View.ToolbarItem { CreateControl = () => new Border { Width = 60, Height = 24 } });
+            definition.Add("Third", new TypeD.View.ToolbarItem { CreateControl = () => new Border { Width = 60, Height = 24 } });
+            TypeD.Helpers.ViewHelper.InitToolbar(toolbarPanel, definition, null);
+            toolbar.Initialize();
+            DockPanel.SetDock(toolbarPanel, Avalonia.Controls.Dock.Top);
+            var window = new Window
+            {
+                Width = 900,
+                Height = 600,
+                Content = new DockPanel { Children = { toolbarPanel, dockControl } }
+            };
+            window.Show();
+            try
+            {
+                Update(window);
+                var viewer = panels.GetPanels().Single(panel => panel.ID == "viewer");
+                var host = (Border)toolbar.PanelContent(viewer);
+                var first = toolbarPanel.Children[0];
+                var second = toolbarPanel.Children[1];
+                var third = toolbarPanel.Children[2];
+                DragToolbarGroup(window, first, host, 0.25);
+                Update(window);
+                Assert.NotSame(toolbarPanel, first.Parent);
+                Assert.Contains("\"PanelId\":\"viewer\"", context.ToolbarGroupLocations.Value);
+                Assert.Contains("\"Bottom\":false", context.ToolbarGroupLocations.Value);
+                DragToolbarGroup(window, second, host, 0.75);
+                Update(window);
+                Assert.NotSame(first.Parent, second.Parent);
+                Assert.Contains("\"Bottom\":true", context.ToolbarGroupLocations.Value);
+                DragToolbarGroup(window, third, host, 0.25);
+                Update(window);
+                Assert.Same(first.Parent, third.Parent);
+                Assert.True(((TypeD.View.ToolbarPanel)first.Parent).Children.IndexOf(first)
+                    < ((TypeD.View.ToolbarPanel)third.Parent).Children.IndexOf(third));
+                presets.Create("Panel tools");
+
+                factory.SetActiveDockable(factory.FindDockable(layout, dockable => dockable.Id == "graph"));
+                Update(window);
+                Assert.DoesNotContain(first, window.GetVisualDescendants());
+                factory.SetActiveDockable(factory.FindDockable(layout, dockable => dockable.Id == "viewer"));
+                Update(window);
+                Assert.Contains(first, window.GetVisualDescendants());
+
+                presets.Select("Original");
+                Update(window);
+                Assert.Same(toolbarPanel, first.Parent);
+                Assert.Same(toolbarPanel, second.Parent);
+                Assert.Same(toolbarPanel, third.Parent);
+                presets.Select("Panel tools");
+                Update(window);
+                Assert.NotSame(toolbarPanel, first.Parent);
+                Assert.NotSame(first.Parent, second.Parent);
+                Assert.Same(first.Parent, third.Parent);
+                Assert.Contains("\"PanelId\":\"viewer\"", context.ToolbarGroupLocations.Value);
+
+                toolbar.MoveTo(first, null, false);
+                Assert.Same(toolbarPanel, first.Parent);
+                Assert.DoesNotContain("\"First\"", context.ToolbarGroupLocations.Value);
+
+                panels.DetachPanel("viewer");
+                Update(window);
+                Assert.Same(toolbarPanel, second.Parent);
+                Assert.Same(toolbarPanel, third.Parent);
+                Assert.Contains("\"PanelId\":\"viewer\"", context.ToolbarGroupLocations.Value);
+                panels.AttachPanel("viewer", "Viewer", new TextBlock { Text = "New viewer" }, Alignment.Unset);
+                Update(window);
+                Assert.NotSame(toolbarPanel, second.Parent);
+                Assert.NotSame(toolbarPanel, third.Parent);
+            }
+            finally
+            {
+                window.Close();
+            }
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ToolbarGroupCanBeDraggedBetweenWindows()
+    {
+        using var session = HeadlessUnitTestSession.StartNew(typeof(TestAppBuilder));
+        await session.Dispatch(() =>
+        {
+            var assembly = typeof(TypeDInit).Assembly;
+            var hooks = (IHookModel)Activator.CreateInstance(assembly.GetType("TypeD.Models.HookModel", true));
+            var panels = (IPanelModel)Activator.CreateInstance(assembly.GetType("TypeD.Models.PanelModel", true));
+            panels.Init(new TestResources(hooks, panels));
+            panels.AttachPanel("main", "Main", new Border(), Alignment.Unset);
+            panels.AttachPanel("viewer", "Viewer", new Border(), Alignment.Unset);
+            var context = new MainWindowSettingContext();
+            var settings = DispatchProxy.Create<ISettingModel, ComponentBrowserTests.CallbackProxy>();
+            ((ComponentBrowserTests.CallbackProxy)(object)settings).Callback = (method, _) =>
+                method.Name == nameof(ISettingModel.GetContext) ? context : null;
+            var mainToolbar = new TypeD.View.ToolbarPanel { MinHeight = 8 };
+            var toolbar = new ToolbarLayout(mainToolbar, settings);
+            var mainHost = toolbar.PanelContent(panels.GetPanels().Single(panel => panel.ID == "main"));
+            var host = toolbar.PanelContent(panels.GetPanels().Single(panel => panel.ID == "viewer"));
+            var definition = new TypeD.View.Toolbar();
+            definition.Add("Tools", new TypeD.View.ToolbarItem { CreateControl = () => new Border { Width = 60, Height = 24 } });
+            TypeD.Helpers.ViewHelper.InitToolbar(mainToolbar, definition, null);
+            toolbar.Initialize();
+            var group = mainToolbar.Children[0];
+            var main = new Window
+            {
+                Position = new PixelPoint(0, 0), Width = 400, Height = 300,
+                Content = new DockPanel { Children = { mainToolbar, mainHost } }
+            };
+            DockPanel.SetDock(mainToolbar, Avalonia.Controls.Dock.Top);
+            var floating = new Window { Position = new PixelPoint(100, 40), Width = 400, Height = 300, Content = host };
+            main.Show();
+            floating.Show();
+            try
+            {
+                Update(main);
+                Update(floating);
+                var grip = (Control)((StackPanel)((Border)group).Child).Children[0];
+                var start = grip.TranslatePoint(new Point(grip.Bounds.Width / 2, grip.Bounds.Height / 2), main).Value;
+                var target = host.TranslatePoint(new Point(host.Bounds.Width / 2, host.Bounds.Height * 0.25), floating).Value;
+                var destination = main.PointToClient(floating.PointToScreen(target));
+                main.MouseDown(start, MouseButton.Left, RawInputModifiers.None);
+                main.MouseMove(destination, RawInputModifiers.LeftMouseButton);
+                main.MouseUp(destination, MouseButton.Left, RawInputModifiers.None);
+                Update(floating);
+                Assert.NotSame(mainToolbar, group.Parent);
+                Assert.Contains("\"PanelId\":\"viewer\"", context.ToolbarGroupLocations.Value);
+                Assert.Contains("\"Bottom\":false", context.ToolbarGroupLocations.Value);
+            }
+            finally
+            {
+                floating.Close();
+                main.Close();
+            }
+        }, CancellationToken.None);
+    }
+
+    private static void DragToolbarGroup(Window window, Control group, Control target, double verticalFraction)
+    {
+        var grip = (Control)((StackPanel)((Border)group).Child).Children[0];
+        var start = grip.TranslatePoint(new Point(grip.Bounds.Width / 2, grip.Bounds.Height / 2), window).Value;
+        var destination = target.TranslatePoint(new Point(target.Bounds.Width / 2, target.Bounds.Height * verticalFraction), window).Value;
+        window.MouseDown(start, MouseButton.Left, RawInputModifiers.None);
+        window.MouseMove(destination, RawInputModifiers.LeftMouseButton);
+        window.MouseUp(destination, MouseButton.Left, RawInputModifiers.None);
+    }
+
     private static void Update(Window window)
     {
         Dispatcher.UIThread.RunJobs();

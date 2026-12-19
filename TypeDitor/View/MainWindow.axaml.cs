@@ -43,7 +43,7 @@ namespace TypeDitor.View
             if (ReferenceEquals(sender, e.Source))
             {
                 ViewModel.RefreshPanelMenu(PanelsMenu);
-                ViewModel.RefreshToolbarMenu(ToolbarMenu, Toolbar);
+                ViewModel.RefreshToolbarMenu(ToolbarMenu);
             }
         }
 
