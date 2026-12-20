@@ -23,6 +23,7 @@ namespace TypeDitor
             var resourceModel = new ResourceModel();
             Resources.Add("ResourceModel", resourceModel);
             TypeDInit.Init(resourceModel);
+            resourceModel.Add(new ReleaseNotesModel());
             resourceModel.Get<IPropertyModel>().RegisterTemplate(new FolderListPropertyTemplate());
             var settingModel = resourceModel.Get<ISettingModel>();
             settingModel.InitContext<ProjectScanSettingContext>(null);

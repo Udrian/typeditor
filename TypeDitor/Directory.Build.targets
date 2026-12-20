@@ -1,0 +1,5 @@
+<Project>
+  <ItemGroup>
+    <Content Include="..\release-notes.json" Link="release-notes.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

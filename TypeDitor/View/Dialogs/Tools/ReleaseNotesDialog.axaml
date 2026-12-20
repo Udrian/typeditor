@@ -1,0 +1,29 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="TypeDitor.View.Dialogs.Tools.ReleaseNotesDialog"
+        Title="Release notes" Width="640" Height="600" MinWidth="420" MinHeight="300"
+        WindowStartupLocation="CenterOwner">
+    <DockPanel Margin="20">
+        <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,12,0,0">
+            <Button Content="Close" IsCancel="True" Click="Close_Click"/>
+            <Button x:Name="HideButton" Content="Hide until next update" Click="Hide_Click"/>
+        </StackPanel>
+        <StackPanel DockPanel.Dock="Top" Spacing="6" Margin="0,0,0,12">
+            <TextBlock x:Name="Heading" Text="Release notes" FontSize="22" FontWeight="Bold"/>
+            <TextBlock x:Name="UnavailableNotice" Text="Unavailable notes cannot be acknowledged and will be checked again next time."
+                       TextWrapping="Wrap" IsVisible="False"/>
+        </StackPanel>
+        <ScrollViewer VerticalScrollBarVisibility="Auto">
+            <ItemsControl x:Name="Sections">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <StackPanel Spacing="6" Margin="0,0,0,18">
+                            <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="16" TextWrapping="Wrap"/>
+                            <TextBlock Text="{Binding Body}" TextWrapping="Wrap" />
+                        </StackPanel>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </ScrollViewer>
+    </DockPanel>
+</Window>
