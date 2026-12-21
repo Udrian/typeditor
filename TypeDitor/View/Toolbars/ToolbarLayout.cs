@@ -33,7 +33,9 @@ namespace TypeDitor.View.Toolbars
         {
             Locations = new Dictionary<string, Location>
             {
-                ["Graph"] = new Location { PanelId = "typed_graph", Bottom = true }
+                ["Graph"] = new Location { PanelId = "typed_graph", Bottom = true },
+                ["Animation Control"] = new Location { PanelId = "typed_timeline", Bottom = false },
+                ["Animation Timeline"] = new Location { PanelId = "typed_timeline", Bottom = false }
             }
         };
 

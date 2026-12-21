@@ -99,6 +99,9 @@ namespace TypeDitor.ViewModel.Panels
         // Properties
         private Project Project { get; set; }
         private Component Component { get; set; }
+        private Component _previewSource;
+        private Guid _previewRequestId;
+        private IReadOnlyDictionary<Component, IReadOnlyDictionary<string, object>> _previewValues;
         public ObservableCollection<PropertyNode> PropertyNodes { get; set; }
         public ObservableCollection<PropertyGroup> PropertyGroups { get; } = new();
         public TypeToDataTemplateConverter Converter { get; set; }
@@ -205,6 +208,8 @@ namespace TypeDitor.ViewModel.Panels
             {
                 Action update = () =>
                 {
+                    if (!ReferenceEquals(Project, hook.Project))
+                        return;
                     if (Component == hook.Component)
                         return;
                     Component = hook.Component;
@@ -243,14 +248,58 @@ namespace TypeDitor.ViewModel.Panels
 
             HookModel.AddHook<PropertyChangedHook>((hook) =>
             {
-                if (!ReferenceEquals(Component, hook.Component) || hook.Property == null)
+                if (hook.Property == null)
                     return;
 
+                if (ReferenceEquals(hook.Component?.ParentComponent, _previewSource))
+                    _previewRequestId = Guid.Empty;
+                if (_previewValues != null && _previewValues.TryGetValue(hook.Component, out var values)
+                    && values.ContainsKey(hook.Property.Name))
+                {
+                    _previewRequestId = Guid.Empty;
+                    _previewValues = _previewValues.ToDictionary(pair => pair.Key,
+                        pair => ReferenceEquals(pair.Key, hook.Component)
+                            ? (IReadOnlyDictionary<string, object>)pair.Value.Where(item => item.Key != hook.Property.Name)
+                                .ToDictionary(item => item.Key, item => item.Value)
+                            : pair.Value);
+                }
+                if (!ReferenceEquals(Component, hook.Component))
+                    return;
                 var propertyNode = PropertyNodes.FirstOrDefault(node => ReferenceEquals(node.Property, hook.Property))
                     ?? PropertyNodes.FirstOrDefault(node => node.Property.Name == hook.Property.Name);
+                propertyNode?.ClearPreviewValue();
                 propertyNode?.RefreshValue();
                 if (IsFilterActive)
                     RefreshGroups();
+            });
+
+            HookModel.AddHook<PropertyPreviewHook>((hook) =>
+            {
+                if (!ReferenceEquals(Project, hook.Project))
+                    return;
+                Action update = () =>
+                {
+                    if (hook.Values == null)
+                    {
+                        if (!hook.Active || !ReferenceEquals(_previewSource, hook.Source))
+                        {
+                            _previewValues = null;
+                            ApplyPreviewValues();
+                        }
+                        _previewSource = hook.Active ? hook.Source : null;
+                        _previewRequestId = hook.RequestId;
+                    }
+                    else if (hook.Active && ReferenceEquals(_previewSource, hook.Source)
+                        && _previewRequestId == hook.RequestId)
+                    {
+                        _previewValues = hook.Values;
+                        ApplyPreviewValues();
+                    }
+                };
+                if (Dispatcher.UIThread.CheckAccess())
+                    update();
+                else
+                    Dispatcher.UIThread.Post(update);
             });
 
             HookModel.AddHook<CloseComponentHook>((hook) =>
@@ -273,6 +322,7 @@ namespace TypeDitor.ViewModel.Panels
             {
                 Action<PropertyNode, object> valueChanged = (node, value) =>
                 {
+                    var unchanged = Equals(node.Property.Value, value);
                     var executed = EditorCommandRegistry.Execute("component.change-property", new ChangePropertyCommandData
                     {
                         Project = Project,
@@ -281,6 +331,8 @@ namespace TypeDitor.ViewModel.Panels
                     });
                     if (!executed)
                         throw new InvalidOperationException($"Could not execute the change-property command for '{node.Property.Name}'.");
+                    if (unchanged)
+                        HookModel.Shoot(new PropertyChangedHook { Component = node.Component, Property = node.Property });
                 };
                 var definition = PropertyModel.Get(property.Type);
                 var templateType = property.PropertyTemplateType ?? definition?.PropertyTemplateType ?? property.Type;
@@ -289,7 +341,24 @@ namespace TypeDitor.ViewModel.Panels
                     ?? definition?.CreateNode(Component, property, valueChanged)
                     ?? new PropertyNode(Component, property, valueChanged));
             }
+            ApplyPreviewValues();
             RefreshGroups();
+        }
+
+        private void ApplyPreviewValues()
+        {
+            IReadOnlyDictionary<string, object> values = null;
+            if (Component != null)
+                _previewValues?.TryGetValue(Component, out values);
+            foreach (var node in PropertyNodes)
+            {
+                if (values != null && values.TryGetValue(node.Name, out var value))
+                    node.SetPreviewValue(value);
+                else
+                    node.ClearPreviewValue();
+            }
+            if (IsFilterActive)
+                RefreshGroups();
         }
 
         public bool BuildPropertyContextMenu(ContextMenu menu, PropertyNode node)

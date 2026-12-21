@@ -8,8 +8,10 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using TypeD;
 using TypeD.Models.Data;
+using TypeD.Models.Data.PropertyDefinitions;
 using TypeD.Models.Data.Hooks;
 using TypeD.Models.Interfaces;
+using TypeD.Models.Data.SettingContexts;
 using TypeD.ViewModel;
 using TypeDitor.View.Panels;
 using TypeDitor.ViewModel.Panels;
@@ -19,6 +21,125 @@ namespace TypeDitorTest;
 [Collection("Avalonia UI")]
 public class ComponentBrowserTests
 {
+    [Fact]
+    public async Task PropertiesShowPreviewWithoutChangingSavedValuesAndIgnoreStaleFrames()
+    {
+        using var session = HeadlessUnitTestSession.StartNew(typeof(DockAutoHideTests.TestAppBuilder));
+        await session.Dispatch(() =>
+        {
+            var assembly = typeof(TypeDInit).Assembly;
+            object Create(string name) => Activator.CreateInstance(assembly.GetType("TypeD.Models." + name, true));
+            var hooks = (IHookModel)Create("HookModel");
+            var properties = (IPropertyModel)Create("PropertyModel");
+            properties.Register(new Int32PropertyDefinition());
+            var settings = DispatchProxy.Create<ISettingModel, CallbackProxy>();
+            ((CallbackProxy)settings).Callback = (method, _) =>
+                method.Name == nameof(ISettingModel.GetContext) ? new MainWindowSettingContext() : null;
+            var registry = DispatchProxy.Create<IEditorCommandRegistry, CallbackProxy>();
+            var edits = 0;
+            Component selected = null;
+            ((CallbackProxy)registry).Callback = (method, args) =>
+            {
+                if (method.Name != nameof(IEditorCommandRegistry.Execute)) return null;
+                var change = (ChangePropertyCommandData)args[1];
+                if (!Equals(change.Property.Value, change.Value))
+                {
+                    edits++;
+                    change.Property.Value = change.Value;
+                    hooks.Shoot(new PropertyChangedHook { Component = change.Component ?? selected, Property = change.Property });
+                }
+                return true;
+            };
+            var resources = new TestResources(hooks, null, (IUINotifyModel)Create("UINotifyModel"),
+                registry, settings, properties: properties);
+            var old = ViewModelBase.ResourceModel;
+            typeof(ViewModelBase).GetProperty(nameof(ViewModelBase.ResourceModel)).SetValue(null, resources);
+            var dto = Activator.CreateInstance(assembly.GetType("TypeD.Models.DTO.ProjectDTO", true));
+            var project = (Project)Activator.CreateInstance(typeof(Project),
+                BindingFlags.Instance | BindingFlags.NonPublic, null, new[] { Path.GetTempPath(), dto }, null);
+            var source = new Component { ClassName = "Animation" };
+            var first = new Component { ClassName = "First" };
+            var second = new Component { ClassName = "Second" };
+            typeof(Component).GetProperty(nameof(Component.ParentComponent)).SetValue(first, source);
+            typeof(Component).GetProperty(nameof(Component.ParentComponent)).SetValue(second, source);
+            var firstValue = new Property { Name = "Amount", Type = typeof(int), Value = 10 };
+            var secondValue = new Property { Name = "Amount", Type = typeof(int), Value = 20 };
+            first.Properties.Add(firstValue);
+            second.Properties.Add(secondValue);
+            selected = first;
+            Window window = null;
+            try
+            {
+                var panel = new PropertiesPanel(project);
+                var model = (PropertiesViewModel)panel.DataContext;
+                window = new Window { Content = panel, Width = 400, Height = 400 };
+                window.Show();
+                void Focus(Component component)
+                {
+                    selected = component;
+                    hooks.Shoot(new ComponentFocusHook { Project = project, Component = component });
+                }
+                void Request(Guid id, bool active = true) => hooks.Shoot(new PropertyPreviewHook
+                    { Project = project, Source = source, RequestId = id, Active = active });
+                void Respond(Guid id, int firstAmount, int secondAmount) => hooks.Shoot(new PropertyPreviewHook
+                {
+                    Project = project, Source = source, RequestId = id, Active = true,
+                    Values = new Dictionary<Component, IReadOnlyDictionary<string, object>>
+                    {
+                        [first] = new Dictionary<string, object> { ["Amount"] = firstAmount },
+                        [second] = new Dictionary<string, object> { ["Amount"] = secondAmount }
+                    }
+                });
+                Focus(first);
+                var oldFrame = Guid.NewGuid();
+                var newFrame = Guid.NewGuid();
+                Request(oldFrame);
+                Request(newFrame);
+                Respond(oldFrame, 11, 21);
+                Assert.Equal(10, Assert.Single(model.PropertyNodes).Value);
+                Respond(newFrame, 15, 25);
+                Assert.Equal(15, Assert.Single(model.PropertyNodes).Value);
+                var editorSession = new PropertyEditorSession(first, firstValue, Assert.Single(model.PropertyNodes), null);
+                Assert.Equal(15, editorSession.Value);
+                Update(window);
+                Assert.Contains(panel.GetVisualDescendants().OfType<TextBox>(), text => text.Text == "15");
+                Assert.Equal(10, firstValue.Value);
+                Assert.Equal(0, edits);
+                Focus(second);
+                Assert.Equal(25, Assert.Single(model.PropertyNodes).Value);
+                Assert.Equal(20, secondValue.Value);
+                Focus(first);
+                Assert.Equal(15, Assert.Single(model.PropertyNodes).Value);
+                Assert.Single(model.PropertyNodes).Value = 12;
+                Assert.Equal(12, firstValue.Value);
+                Assert.Equal(12, Assert.Single(model.PropertyNodes).Value);
+                Assert.Equal(1, edits);
+                Respond(newFrame, 15, 25);
+                Assert.Equal(12, Assert.Single(model.PropertyNodes).Value);
+                var lastFrame = Guid.NewGuid();
+                Request(lastFrame);
+                Respond(lastFrame, 18, 28);
+                Assert.Single(model.PropertyNodes).Value = 12;
+                Assert.Equal(12, Assert.Single(model.PropertyNodes).Value);
+                Assert.Equal(1, edits);
+                Respond(lastFrame, 18, 28);
+                Assert.Equal(12, Assert.Single(model.PropertyNodes).Value);
+                lastFrame = Guid.NewGuid();
+                Request(lastFrame);
+                Respond(lastFrame, 18, 28);
+                Request(Guid.NewGuid(), active: false);
+                Assert.Equal(12, Assert.Single(model.PropertyNodes).Value);
+                Respond(lastFrame, 18, 28);
+                Assert.Equal(12, Assert.Single(model.PropertyNodes).Value);
+            }
+            finally
+            {
+                window?.Close();
+                typeof(ViewModelBase).GetProperty(nameof(ViewModelBase.ResourceModel)).SetValue(null, old);
+            }
+        }, CancellationToken.None);
+    }
+
     [Fact]
     public async Task BrowserDefinitionsDropAsChildrenThroughTheAddCommand()
     {
@@ -225,7 +346,8 @@ public class ComponentBrowserTests
     }
 
     private sealed class TestResources(IHookModel hooks, INodeSelectionModel selection, IUINotifyModel notifications,
-        IEditorCommandRegistry commands = null, ISettingModel settings = null, ILogModel logger = null) : IResourceModel
+        IEditorCommandRegistry commands = null, ISettingModel settings = null, ILogModel logger = null,
+        IPropertyModel properties = null) : IResourceModel
     {
         public void Init(IResourceModel resources) { }
         public T Get<T>() where T : class =>
@@ -233,6 +355,7 @@ public class ComponentBrowserTests
             typeof(T) == typeof(INodeSelectionModel) ? (T)selection :
             typeof(T) == typeof(IEditorCommandRegistry) ? (T)commands :
             typeof(T) == typeof(ISettingModel) ? (T)settings :
+            typeof(T) == typeof(IPropertyModel) ? (T)properties :
             typeof(T) == typeof(ILogModel) ? (T)logger :
             typeof(T) == typeof(IUINotifyModel) ? (T)notifications : null;
         public T Get<T>(string key) where T : class => throw new NotImplementedException();
