@@ -2,7 +2,14 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using System;
+using System.Diagnostics;
+using System.IO;
+using System.Text.Json;
+using MsBox.Avalonia;
+using MsBox.Avalonia.Enums;
 using TypeD.Models.Data;
+using TypeD.ViewModel;
+using TypeDitor.Models.Interfaces;
 using TypeDitor.ViewModel;
 using TypeDitor.View.Dialogs.Tools;
 
@@ -30,6 +37,7 @@ namespace TypeDitor.View
             DataContext = ViewModel;
 
             ViewModel.InitUI(this);
+            Opened += ShowReleaseNotes;
             AddHandler(KeyDownEvent, MainWindow_KeyDown, RoutingStrategies.Tunnel);
             WarningIssuesPopup.DataContext = ViewModel;
             ErrorIssuesPopup.DataContext = ViewModel;
@@ -38,12 +46,34 @@ namespace TypeDitor.View
         public Menu TopMenu { get { return _TopMenu; } }
         public TypeD.View.ToolbarPanel ToolbarPanel { get { return Toolbar; } }
 
+        private async void ShowReleaseNotes(object sender, EventArgs e)
+        {
+            if (ViewModel.LoadedProject.IsPartiallyLoaded)
+                return;
+            try
+            {
+                var resources = ViewModelBase.ResourceModel;
+                var notes = resources.Get<IReleaseNotesModel>();
+                var projectPath = ViewModel.LoadedProject.ProjectFilePath;
+                var sections = notes.Pending(notes.Sources(ViewModel.LoadedProject), notes.ReadAcknowledged(projectPath));
+                if (sections.Count > 0)
+                    await new ReleaseNotesDialog(sections, resources, projectPath).ShowDialog(this);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException)
+            {
+                Trace.TraceError($"Could not check release notes: {exception}");
+                await MessageBoxManager.GetMessageBoxStandard("Release notes unavailable",
+                    $"Release notes could not be checked. The project is still open.{Environment.NewLine}{exception.Message}",
+                    ButtonEnum.Ok, MsBox.Avalonia.Enums.Icon.Warning).ShowWindowDialogAsync(this);
+            }
+        }
+
         private void ViewMenu_SubmenuOpened(object sender, RoutedEventArgs e)
         {
             if (ReferenceEquals(sender, e.Source))
             {
                 ViewModel.RefreshPanelMenu(PanelsMenu);
-                ViewModel.RefreshToolbarMenu(ToolbarMenu, Toolbar);
+                ViewModel.RefreshToolbarMenu(ToolbarMenu);
             }
         }
 

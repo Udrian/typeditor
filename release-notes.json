@@ -1,0 +1,26 @@
+{
+  "releases": [
+    {
+      "version": "1.2.0",
+      "features": [
+        "Show sound and other module-provided previews in the content selector.",
+        "Display timeline property previews and contextual string-list labels in the Properties panel."
+      ],
+      "fixes": [
+        "Improve toolbar layout and component browsing."
+      ],
+      "breakingChanges": []
+    },
+    {
+      "version": "1.1.0",
+      "features": [
+        "Add in-app release notes for the editor and installed modules.",
+        "Add a layouting toolbar with saveable layout presets."
+      ],
+      "fixes": [
+        "Improve docking behavior, component browsing, and partially loaded project handling."
+      ],
+      "breakingChanges": []
+    }
+  ]
+}

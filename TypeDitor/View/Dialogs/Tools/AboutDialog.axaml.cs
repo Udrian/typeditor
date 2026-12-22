@@ -7,6 +7,10 @@ using Avalonia.Controls;
 using Avalonia.Interactivity;
 using MsBox.Avalonia;
 using MsBox.Avalonia.Enums;
+using TypeD.Models.Interfaces;
+using TypeD.ViewModel;
+using TypeDitor.Models;
+using TypeDitor.Models.Interfaces;
 using TypeOProject = TypeD.Models.Data.Project;
 
 namespace TypeDitor.View.Dialogs.Tools
@@ -17,23 +21,31 @@ namespace TypeDitor.View.Dialogs.Tools
         public string Version { get; init; }
         public string GitPage { get; init; }
         public string BuildDescription { get; init; }
+        public object NotesSource { get; init; }
         public bool HasGitPage => !string.IsNullOrEmpty(GitPage);
         public bool HasBuildDescription => !string.IsNullOrEmpty(BuildDescription);
     }
 
     public partial class AboutDialog : Window
     {
+        private readonly IResourceModel _resources;
+        private readonly IReleaseNotesModel _releaseNotes;
+
         public AboutDialog() : this(null) { }
 
-        public AboutDialog(TypeOProject project)
+        public AboutDialog(TypeOProject project) : this(project, ViewModelBase.ResourceModel) { }
+
+        internal AboutDialog(TypeOProject project, IResourceModel resources)
         {
             InitializeComponent();
 
+            _resources = resources;
+            _releaseNotes = resources.Get<IReleaseNotesModel>();
             var editorAssembly = typeof(MainWindow).Assembly;
             var typeDAssembly = typeof(TypeOProject).Assembly;
-            TypeDitorVersion.Text = $"Version {GetVersion(editorAssembly)}";
+            TypeDitorVersion.Text = $"Version {_releaseNotes.AssemblyVersion(editorAssembly)}";
             TypeDitorBuild.Text = $"Built {GetBuildTime(editorAssembly)}";
-            TypeDVersion.Text = $"Version {GetVersion(typeDAssembly)}";
+            TypeDVersion.Text = $"Version {_releaseNotes.AssemblyVersion(typeDAssembly)}";
             TypeDBuild.Text = $"Built {GetBuildTime(typeDAssembly)}";
             ProjectName.Text = project == null ? "No project is open" : $"Project: {project.ProjectName}";
             RuntimeInfo.Text = $"{RuntimeInformation.FrameworkDescription} · {Environment.OSVersion.VersionString}";
@@ -55,6 +67,7 @@ namespace TypeDitor.View.Dialogs.Tools
                     Name = module.Name,
                     Version = $"Version {version}",
                     GitPage = gitPage,
+                    NotesSource = _releaseNotes.ModuleSource(module),
                     BuildDescription = local
                         ? $"Local build · Built {GetBuildTime(assembly)}"
                         : null
@@ -62,16 +75,21 @@ namespace TypeDitor.View.Dialogs.Tools
             });
         }
 
-        private static string GetVersion(Assembly assembly)
+        private async void EditorReleaseNotes_Click(object sender, RoutedEventArgs e)
         {
-            var informationalVersion = assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
-            if (!string.IsNullOrEmpty(informationalVersion))
-                return informationalVersion.Split('+')[0];
+            var source = _releaseNotes.Sources(null)[0];
+            await new ReleaseNotesDialog(new[] { _releaseNotes.History(source) }, _resources).ShowDialog(this);
+        }
 
-            var version = assembly.GetName().Version;
-            return version == null
-                ? "Unknown"
-                : $"{version.Major}.{version.Minor}{(version.Build >= 0 ? $".{version.Build}" : string.Empty)}";
+        private async void EngineReleaseNotes_Click(object sender, RoutedEventArgs e)
+        {
+            await new ReleaseNotesDialog(new[] { _releaseNotes.History(_releaseNotes.EngineSource()) }, _resources).ShowDialog(this);
+        }
+
+        private async void ModuleReleaseNotes_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender is Button { Tag: ReleaseNotesSource source })
+                await new ReleaseNotesDialog(new[] { _releaseNotes.History(source) }, _resources).ShowDialog(this);
         }
 
         private static string GetBuildTime(Assembly assembly)

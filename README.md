@@ -46,6 +46,39 @@ result. Neither project requires a reference to the other.
 
 Build the standalone editor solution with `dotnet build TypeDitor.slnx`.
 
+## Release notes
+
+Each TypeO repository can include a `release-notes.json` at its root. Before
+tagging a release, add its exact version at the beginning of `releases` and
+keep older entries so projects that skip releases can see the intervening
+changes. All three categories are optional:
+
+```json
+{
+  "releases": [
+    {
+      "version": "1.2.0",
+      "features": ["Describe a feature."],
+      "fixes": ["Describe a fix."],
+      "breakingChanges": ["Describe a compatibility change."]
+    }
+  ]
+}
+```
+
+TypeDitor's and TypeD's files are copied into the installed application; module files are
+read from the installed module version or local override. No network request
+is needed. Opening a project shows the current notes and any releases since
+the versions previously acknowledged for that user and project. **Close**
+leaves them unacknowledged; **Hide until next update** acknowledges available
+notes. Missing, invalid, or incomplete notes remain unacknowledged and are
+reported again. Local development modules do not trigger the popup.
+
+Use **Help > About > Release notes** to read the full history for TypeDitor or
+TypeD, or an installed module, including a local module. Existing releases without a
+notes file are reported as unavailable; the initial files are empty until
+release authors add entries.
+
 ## Autosave
 
 Autosaves and save activity are stored under the local application data
@@ -80,9 +113,16 @@ Run the auto-hide regression tests with
 
 ## Toolbar layout
 
-Drag a toolbar group's grip to reorder it or move it to another row. Drop above
-or below the toolbar to create a row. Groups also wrap when the window is too
-narrow. Row positions and group visibility are saved per project and user.
+Drag a toolbar group's grip to reorder it or move it to another row. Drop it on
+the upper or lower half of a panel to attach it to that panel's top or bottom.
+The group follows its panel, including into floating windows, and is shown only
+when that panel is active. Drop it on the main toolbar to return it, or use
+**View > Toolbar** to choose a destination or change visibility. Drop above or
+below a toolbar to create a row. Groups wrap when there is not enough room.
+Positions and visibility are saved per project and user and in layout presets.
+By default, the Graph toolbar group is attached to the bottom of the Graph panel.
+Existing saved toolbar locations are preserved; select **Original** to restore
+the default arrangement.
 
 ## Custom properties
 

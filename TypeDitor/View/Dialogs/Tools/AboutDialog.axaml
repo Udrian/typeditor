@@ -14,6 +14,7 @@
                     <TextBlock Text="Application" FontWeight="SemiBold"/>
                     <TextBlock x:Name="TypeDitorVersion"/>
                     <TextBlock x:Name="TypeDitorBuild" FontSize="12" Opacity="0.7"/>
+                    <Button Content="Release notes" HorizontalAlignment="Left" Click="EditorReleaseNotes_Click"/>
                     <Button Content="TypeDitor on GitHub" Tag="https://github.com/Udrian/typeditor"
                             HorizontalAlignment="Left" Padding="0" Click="OpenLink_Click"/>
                 </StackPanel>
@@ -22,6 +23,7 @@
                     <TextBlock Text="TypeD engine" FontWeight="SemiBold"/>
                     <TextBlock x:Name="TypeDVersion"/>
                     <TextBlock x:Name="TypeDBuild" FontSize="12" Opacity="0.7"/>
+                    <Button Content="Release notes" HorizontalAlignment="Left" Click="EngineReleaseNotes_Click"/>
                     <Button Content="TypeD on GitHub" Tag="https://github.com/Udrian/typed"
                             HorizontalAlignment="Left" Padding="0" Click="OpenLink_Click"/>
                 </StackPanel>
@@ -53,6 +55,7 @@
                                                 HorizontalAlignment="Left" Padding="0"
                                                 Click="OpenLink_Click"/>
                                         <TextBlock Text="{Binding Version}" VerticalAlignment="Center"/>
+                                        <Button Content="Release notes" Tag="{Binding NotesSource}" Click="ModuleReleaseNotes_Click"/>
                                     </StackPanel>
                                     <TextBlock Text="{Binding BuildDescription}" FontSize="11" Opacity="0.7"
                                                IsVisible="{Binding HasBuildDescription}"/>
