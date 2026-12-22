@@ -4,11 +4,12 @@
         Title="Select Content"
         WindowStartupLocation="CenterOwner"
         Width="800" Height="520">
-    <Grid RowDefinitions="Auto, *" Margin="8">
+    <Grid RowDefinitions="Auto, *, Auto" Margin="8">
         <TextBox x:Name="tbFilter" PlaceholderText="Search..." TextChanged="tbFilter_TextChanged"/>
 
         <ListBox x:Name="lbContent" Grid.Row="1" Margin="0,8,0,0"
                  ItemsSource="{Binding FilteredItems}"
+                 SelectionChanged="lbContent_SelectionChanged"
                  DoubleTapped="lbContent_DoubleTapped">
             <ListBox.ItemsPanel>
                 <ItemsPanelTemplate>
@@ -25,5 +26,6 @@
                 </DataTemplate>
             </ListBox.ItemTemplate>
         </ListBox>
+        <ContentControl x:Name="PreviewHost" Grid.Row="2" Margin="0,8,0,0"/>
     </Grid>
 </Window>

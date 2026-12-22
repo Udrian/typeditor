@@ -5,6 +5,8 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media.Imaging;
 using TypeD.Models.Providers.Interfaces;
+using TypeD.Models.Interfaces;
+using TypeD.Models.Data.Hooks;
 using TypeD.ViewModel;
 
 namespace TypeDitor.View.Dialogs.Project
@@ -39,6 +41,7 @@ namespace TypeDitor.View.Dialogs.Project
 
         private readonly List<Item> _items = new();
         private string _searchText = string.Empty;
+        private readonly TypeD.Models.Data.Project Project;
 
         /// <summary>Gets the content items currently shown in the dialog.</summary>
         public ObservableCollection<Item> FilteredItems { get; } = new();
@@ -51,6 +54,7 @@ namespace TypeDitor.View.Dialogs.Project
         /// <summary>Creates a content selection dialog filtered to the specified file extensions.</summary>
         public ContentSelectorDialog(TypeD.Models.Data.Project project, IEnumerable<string> extensions)
         {
+            Project = project;
             InitializeComponent();
             DataContext = this;
 
@@ -65,6 +69,7 @@ namespace TypeDitor.View.Dialogs.Project
             }, RoutingStrategies.Tunnel);
 
             Load(project, extensions.Select(e => e.ToLowerInvariant()).ToHashSet());
+            Closed += (_, _) => PreviewHost.Content = null;
         }
 
         private async void Load(TypeD.Models.Data.Project project, HashSet<string> extensions)
@@ -157,6 +162,19 @@ namespace TypeDitor.View.Dialogs.Project
         private void lbContent_DoubleTapped(object sender, TappedEventArgs e)
         {
             Confirm();
+        }
+
+        private void lbContent_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (PreviewHost == null) return;
+            PreviewHost.Content = null;
+            if (lbContent.SelectedItem is not Item item) return;
+            var path = Path.Combine(Project.ProjectContentPath, item.RelativePath);
+            PreviewHost.Content = ViewModelBase.ResourceModel.Get<IHookModel>().Shoot(new ContentPreviewHook
+            {
+                Presentation = ContentPreviewPresentation.Selector,
+                GetPath = () => path
+            }).Result;
         }
 
         private bool Confirm()

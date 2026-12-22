@@ -964,7 +964,7 @@ public class DockAutoHideTests
     }
 
     [Fact]
-    public async Task GraphToolbarDefaultsToGraphBottomWithoutOverwritingSavedLocations()
+    public async Task PanelToolbarsDefaultToTheirPanelsWithoutOverwritingSavedLocations()
     {
         using var session = HeadlessUnitTestSession.StartNew(typeof(TestAppBuilder));
         await session.Dispatch(() =>
@@ -975,13 +975,18 @@ public class DockAutoHideTests
             var resources = new TestResources(hooks, panels);
             panels.Init(resources);
             panels.AttachPanel("typed_graph", "Graph", new TextBlock(), Alignment.Unset);
+            panels.AttachPanel("typed_timeline", "Timeline", new TextBlock(), Alignment.Bottom);
             var context = new MainWindowSettingContext();
             var settings = DispatchProxy.Create<ISettingModel, ComponentBrowserTests.CallbackProxy>();
             ((ComponentBrowserTests.CallbackProxy)(object)settings).Callback = (method, _) =>
                 method.Name == nameof(ISettingModel.GetContext) ? context : null;
             var main = new TypeD.View.ToolbarPanel();
             var graph = new Border { Tag = "Graph" };
+            var animation = new Border { Tag = "Animation Control" };
+            var timeline = new Border { Tag = "Animation Timeline" };
             main.Children.Add(graph);
+            main.Children.Add(animation);
+            main.Children.Add(timeline);
             var toolbar = new ToolbarLayout(main, settings);
             var factory = new TypeDockFactory(resources)
             {
@@ -989,12 +994,25 @@ public class DockAutoHideTests
                 PanelContentRemoved = toolbar.RemovePanel
             };
             var layout = factory.InitializeLayout(factory.CreateLayout());
-            var host = (Border)toolbar.PanelContent(panels.GetPanels().Single());
+            var host = (Border)toolbar.PanelContent(panels.GetPanels().Single(panel => panel.ID == "typed_graph"));
             var bottom = ((DockPanel)host.Child).Children[1];
+            var timelineHost = (Border)toolbar.PanelContent(panels.GetPanels().Single(panel => panel.ID == "typed_timeline"));
+            var timelineTop = ((DockPanel)timelineHost.Child).Children[0];
+            var timelineBottom = ((DockPanel)timelineHost.Child).Children[1];
             toolbar.Initialize();
             Assert.Same(bottom, graph.Parent);
+            Assert.Same(timelineTop, animation.Parent);
+            Assert.Same(timelineTop, timeline.Parent);
 
             var presets = new DockLayoutPresets(factory, settings, layout, toolbar);
+            toolbar.MoveTo(timeline, null, false);
+            Assert.Same(main, timeline.Parent);
+            toolbar.MoveTo(animation, "typed_timeline", true);
+            Assert.Same(timelineBottom, animation.Parent);
+            toolbar.Apply(toolbar.Capture(), persist: false);
+            Assert.Same(timelineBottom, animation.Parent);
+            toolbar.MoveTo(animation, null, false);
+            Assert.Same(main, animation.Parent);
             toolbar.MoveTo(graph, "typed_graph", false);
             Assert.Same(((DockPanel)host.Child).Children[0], graph.Parent);
             toolbar.Apply(toolbar.Capture(), persist: false);
@@ -1006,15 +1024,25 @@ public class DockAutoHideTests
 
             var restartedMain = new TypeD.View.ToolbarPanel();
             var restartedGraph = new Border { Tag = "Graph" };
+            var restartedAnimation = new Border { Tag = "Animation Control" };
+            var restartedTimeline = new Border { Tag = "Animation Timeline" };
             restartedMain.Children.Add(restartedGraph);
+            restartedMain.Children.Add(restartedAnimation);
+            restartedMain.Children.Add(restartedTimeline);
             var restarted = new ToolbarLayout(restartedMain, settings);
             restarted.Initialize();
             Assert.Same(restartedMain, restartedGraph.Parent);
+            Assert.Same(restartedMain, restartedAnimation.Parent);
+            Assert.Same(restartedMain, restartedTimeline.Parent);
 
             presets.Select("Original");
             Assert.Same(bottom, graph.Parent);
+            Assert.Same(timelineTop, animation.Parent);
+            Assert.Same(timelineTop, timeline.Parent);
             presets.Select("Main toolbar");
             Assert.Same(main, graph.Parent);
+            Assert.Same(main, animation.Parent);
+            Assert.Same(main, timeline.Parent);
         }, CancellationToken.None);
     }
 
