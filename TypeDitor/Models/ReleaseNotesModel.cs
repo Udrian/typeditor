@@ -91,14 +91,16 @@ namespace TypeDitor.Models
                 acknowledged.TryGetValue(source.Id, out var previous);
                 if (string.Equals(previous, source.Version, StringComparison.OrdinalIgnoreCase))
                     continue;
-                sections.Add(ForUpdate(source, previous));
+                var section = ForUpdate(source, previous);
+                if (section != null)
+                    sections.Add(section);
             }
             return sections;
         }
 
         public ReleaseNotesSection History(ReleaseNotesSource source)
         {
-            if (!TryLoad(source, out var entries, out var error))
+            if (!TryLoad(source, out var entries, out var error, out _))
                 return Unavailable(source, error);
             return entries.Length == 0
                 ? Unavailable(source, "No release notes are available.")
@@ -113,12 +115,12 @@ namespace TypeDitor.Models
 
         private static ReleaseNotesSection ForUpdate(ReleaseNotesSource source, string previous)
         {
-            if (!TryLoad(source, out var entries, out var error))
-                return Unavailable(source, error);
+            if (!TryLoad(source, out var entries, out var error, out var missing))
+                return missing ? null : Unavailable(source, error);
             var currentIndex = Array.FindIndex(entries, entry =>
                 string.Equals(entry.Version, source.Version, StringComparison.OrdinalIgnoreCase));
             if (currentIndex < 0)
-                return Unavailable(source, $"No release notes are available for version {source.Version}.");
+                return null;
 
             var selected = new List<ReleaseNotesEntry> { entries[currentIndex] };
             var historyMissing = false;
@@ -145,17 +147,13 @@ namespace TypeDitor.Models
             return section;
         }
 
-        private static bool TryLoad(ReleaseNotesSource source, out ReleaseNotesEntry[] entries, out string error)
+        private static bool TryLoad(ReleaseNotesSource source, out ReleaseNotesEntry[] entries, out string error, out bool missing)
         {
             entries = null;
             error = null;
+            missing = false;
             try
             {
-                if (!File.Exists(source.Path))
-                {
-                    error = "Release notes are not included with this version.";
-                    return false;
-                }
                 var document = JsonSerializer.Deserialize<ReleaseNotesDocument>(File.ReadAllText(source.Path), JsonOptions);
                 if (document?.Releases == null || document.Releases.Any(entry =>
                         entry == null || string.IsNullOrWhiteSpace(entry.Version)
@@ -171,6 +169,12 @@ namespace TypeDitor.Models
                 }
                 entries = document.Releases;
                 return true;
+            }
+            catch (Exception exception) when (exception is FileNotFoundException or DirectoryNotFoundException)
+            {
+                missing = true;
+                error = "Release notes are not included with this version.";
+                return false;
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException)
             {
@@ -246,7 +250,7 @@ namespace TypeDitor.Models
         public void Acknowledge(IEnumerable<ReleaseNotesSection> sections)
         {
             var values = Read();
-            foreach (var section in sections.Where(section => section.Available && !section.Source.IsLocal))
+            foreach (var section in sections.Where(section => !section.Source.IsLocal))
                 values[section.Source.Id] = section.Source.Version;
             Directory.CreateDirectory(Path.GetDirectoryName(_path));
             var temporary = _path + "." + Guid.NewGuid().ToString("N") + ".tmp";

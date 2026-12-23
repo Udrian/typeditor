@@ -73,7 +73,7 @@ public class ReleaseNotesTests : IDisposable
     }
 
     [Fact]
-    public void AcknowledgementsAreProjectSpecificAndDoNotIncludeUnavailableNotes()
+    public void AcknowledgementsAreProjectSpecificAndIncludeUnreadableNotes()
     {
         var goodPath = Path.Combine(_directory, "good.json");
         var badPath = Path.Combine(_directory, "bad.json");
@@ -87,16 +87,38 @@ public class ReleaseNotesTests : IDisposable
         var pending = _notes.Pending(new[] { good, bad, missing }, _notes.ReadAcknowledged(firstProject));
         Assert.True(pending[0].Available);
         Assert.False(pending[1].Available);
-        Assert.False(pending[2].Available);
+        Assert.Equal(2, pending.Count);
         _notes.Acknowledge(firstProject, pending);
 
         var reopened = _notes.ReadAcknowledged(firstProject);
         Assert.Equal("2.0.0", reopened[good.Id]);
-        Assert.False(reopened.ContainsKey(bad.Id));
+        Assert.Equal("1.0.0", reopened[bad.Id]);
         Assert.False(reopened.ContainsKey(missing.Id));
         Assert.Empty(_notes.ReadAcknowledged(secondProject));
-        Assert.Equal(2, _notes.Pending(new[] { good, bad, missing }, reopened).Count);
-        Assert.Single(_notes.Pending(new[] { good with { Version = "2.1.0" } }, reopened));
+        Assert.Empty(_notes.Pending(new[] { good, bad, missing }, reopened));
+        Assert.Single(_notes.Pending(new[] { bad with { Version = "1.1.0" } }, reopened));
+    }
+
+    [Fact]
+    public void MissingNotesOrVersionDoNotTriggerPopupButRemainInHistory()
+    {
+        var path = Path.Combine(_directory, "notes.json");
+        File.WriteAllText(path, """{"releases":[{"version":"1.0.0","features":["Old notes"]}]}""");
+        var missingVersion = new ReleaseNotesSource("module:version", "Version", "2.0.0", path, false);
+        var missingFile = new ReleaseNotesSource("module:missing", "Missing", "1.0.0",
+            Path.Combine(_directory, "missing.json"), false);
+        var emptyPath = Path.Combine(_directory, "empty.json");
+        File.WriteAllText(emptyPath, """{"releases":[]}""");
+        var empty = new ReleaseNotesSource("module:empty", "Empty", "1.0.0", emptyPath, false);
+        var sources = new[] { missingVersion, missingFile, empty };
+
+        Assert.Empty(_notes.Pending(sources, new Dictionary<string, string>()));
+        Assert.Contains("Old notes", _notes.History(missingVersion).Body);
+        Assert.False(_notes.History(missingFile).Available);
+        Assert.False(_notes.History(empty).Available);
+
+        File.WriteAllText(path, """{"releases":[{"version":"2.0.0","features":["New notes"]}]}""");
+        Assert.Contains("New notes", Assert.Single(_notes.Pending(sources, new Dictionary<string, string>())).Body);
     }
 
     [Fact]
@@ -147,6 +169,35 @@ public class ReleaseNotesTests : IDisposable
             hide.Show();
             hide.FindControl<Button>("HideButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Assert.Equal("1.0.0", _notes.ReadAcknowledged(projectPath)[source.Id]);
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task HidePersistsIncompleteNotesUntilNextVersion()
+    {
+        using var session = HeadlessUnitTestSession.StartNew(typeof(DockAutoHideTests.TestAppBuilder));
+        await session.Dispatch(() =>
+        {
+            var path = Path.Combine(_directory, "notes.json");
+            File.WriteAllText(path, """{"releases":[{"version":"2.0.0","features":["Latest"]}]}""");
+            var source = new ReleaseNotesSource("module:test", "Test", "2.0.0", path, false);
+            var projectPath = Path.Combine(_directory, "Game.typeo");
+            var previous = new ReleaseNotesSection { Source = source with { Version = "1.0.0" }, Available = true };
+            _notes.Acknowledge(projectPath, new[] { previous });
+            var sections = _notes.Pending(new[] { source }, _notes.ReadAcknowledged(projectPath));
+            Assert.False(Assert.Single(sections).Available);
+
+            var dialog = new ReleaseNotesDialog(sections, _resources, projectPath);
+            dialog.Show();
+            var hide = dialog.FindControl<Button>("HideButton");
+            Assert.True(hide.IsEnabled);
+            hide.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Empty(_notes.Pending(new[] { source }, _notes.ReadAcknowledged(projectPath)));
+            Assert.Equal("2.0.0", _notes.ReadAcknowledged(projectPath)[source.Id]);
+            File.WriteAllText(path, """{"releases":[{"version":"3.0.0","features":["Next"]},{"version":"2.0.0"}]}""");
+            var next = Assert.Single(_notes.Pending(new[] { source with { Version = "3.0.0" } },
+                _notes.ReadAcknowledged(projectPath)));
+            Assert.Contains("Next", next.Body);
         }, CancellationToken.None);
     }
 

@@ -70,9 +70,10 @@ TypeDitor's and TypeD's files are copied into the installed application; module 
 read from the installed module version or local override. No network request
 is needed. Opening a project shows the current notes and any releases since
 the versions previously acknowledged for that user and project. **Close**
-leaves them unacknowledged; **Hide until next update** acknowledges available
-notes. Missing, invalid, or incomplete notes remain unacknowledged and are
-reported again. Local development modules do not trigger the popup.
+leaves them unacknowledged; **Hide until next update** acknowledges the displayed
+versions, including invalid or incomplete notes. Versions without a notes file
+or a matching entry do not trigger the popup. Local development modules do not
+trigger the popup.
 
 Use **Help > About > Release notes** to read the full history for TypeDitor or
 TypeD, or an installed module, including a local module. Existing releases without a

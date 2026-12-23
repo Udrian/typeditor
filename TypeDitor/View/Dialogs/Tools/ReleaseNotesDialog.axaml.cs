@@ -28,7 +28,7 @@ namespace TypeDitor.View.Dialogs.Tools
             _projectPath = projectPath;
             Heading.Text = projectPath == null ? "Release history" : "What's new";
             HideButton.IsVisible = projectPath != null;
-            HideButton.IsEnabled = sections.Any(section => section.Available);
+            HideButton.IsEnabled = sections.Any(section => !section.Source.IsLocal);
             UnavailableNotice.IsVisible = projectPath != null && sections.Any(section => !section.Available);
             Sections.ItemsSource = sections;
         }
