@@ -46,6 +46,18 @@ result. Neither project requires a reference to the other.
 
 Build the standalone editor solution with `dotnet build TypeDitor.slnx`.
 
+## Updater
+
+When TypeDater is installed beside TypeDitor, startup checks for a newer
+TypeDater release before starting it. If accepted, TypeDitor downloads the
+platform release, verifies its published digest and replaces TypeDater; a
+protected installation may request administrator permission. Declining keeps
+the current TypeDater and still checks for TypeDitor updates. Existing
+installations without updater version information are treated as version 1.0.0.
+The installed updater's release version is recorded beside its executable.
+TypeDater releases must set the version in `TypeDater.csproj` to the release tag
+and publish the platform archives with GitHub release digests.
+
 ## Release notes
 
 Each TypeO repository can include a `release-notes.json` at its root. Before

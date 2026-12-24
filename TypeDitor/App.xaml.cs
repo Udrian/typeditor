@@ -35,6 +35,10 @@ namespace TypeDitor
             if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
             {
                 desktop.MainWindow = new ProjectWindow();
+                desktop.MainWindow.Opened += async (_, _) => await TypeDaterUpdate.CheckAndLaunch(
+                    () => desktop.Windows.FirstOrDefault(window => window.IsActive)
+                        ?? desktop.Windows.FirstOrDefault(window => window.IsVisible),
+                    resourceModel.Get<ILogModel>());
             }
 
             base.OnFrameworkInitializationCompleted();

@@ -1,6 +1,18 @@
 {
   "releases": [
     {
+      "version": "2.0.0",
+      "features": [
+        "Check for TypeDater updates before checking for TypeDitor updates."
+      ],
+      "fixes": [
+        "Use the staged dependency resolver and coordinated module builds from TypeD."
+      ],
+      "breakingChanges": [
+        "Requires TypeD 2.0.0; custom ITyperModel implementations must implement ResolveGraph."
+      ]
+    },
+    {
       "version": "1.2.0",
       "features": [
         "Show sound and other module-provided previews in the content selector.",
